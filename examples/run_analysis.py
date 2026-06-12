@@ -28,26 +28,12 @@ from tpo_engine import (
     ParquetBarStore,
     PriceGrid,
     TPOProfile,
+    auto_tick,
     chart_frame,
     indicators_frame,
     profile_text,
     standardize_bars,
 )
-
-
-def auto_tick(bars: pd.DataFrame, min_ticks: int = 5) -> float:
-    """Euristica del vecchio programma (range giornaliero minimo / min_ticks),
-    con le guardie che mancavano: giorni a range nullo ignorati, tick > 0."""
-    daily_range = bars.groupby(pd.Index(bars.index).date).apply(
-        lambda day: float(day["high"].max() - day["low"].min())
-    )
-    daily_range = daily_range[daily_range > 0]
-    if daily_range.empty:
-        raise SystemExit("Tutti i giorni hanno range nullo: specifica --tick.")
-    tick = round(daily_range.min() / min_ticks, 4)
-    if tick <= 0:
-        raise SystemExit("Tick automatico nullo (range minimi troppo piccoli): specifica --tick.")
-    return tick
 
 
 def demo_bars(seed: int = 7) -> pd.DataFrame:
@@ -117,7 +103,10 @@ def main() -> None:
     elif args.demo:
         tick = 0.05  # tick fisso e leggibile per i dati sintetici
     else:
-        tick = auto_tick(bars, args.min_ticks)
+        try:
+            tick = auto_tick(bars, args.min_ticks)
+        except ValueError as exc:
+            raise SystemExit(f"{exc} (--tick)") from exc
     grid = PriceGrid(tick)
     print(f"{name}: {len(bars)} barre, tick {tick}")
 

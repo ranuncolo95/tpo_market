@@ -1,0 +1,164 @@
+:root {
+  color-scheme: dark;
+  --bg: #11131a;
+  --panel: #171a21;
+  --border: #262b38;
+  --fg: #cfd6e4;
+  --dim: #8d99ad;
+  --accent: #5b8cff;
+  --error: #ff7a7a;
+  font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.app {
+  padding: 16px 20px 60px;
+}
+
+header h1 {
+  font-size: 20px;
+  margin: 0 0 12px;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 14px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 14px;
+}
+
+.controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.controls label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 8px;
+  color: var(--fg);
+}
+
+.controls input {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--fg);
+  padding: 6px 8px;
+  font-size: 13px;
+  min-width: 110px;
+}
+
+.controls input[list] {
+  min-width: 140px;
+}
+
+.controls button {
+  background: var(--accent);
+  border: none;
+  border-radius: 6px;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 8px 18px;
+  cursor: pointer;
+}
+
+.controls button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.error {
+  margin-top: 10px;
+  color: var(--error);
+  font-size: 13px;
+}
+
+.hint {
+  margin-top: 24px;
+  color: var(--dim);
+}
+
+main section {
+  margin-top: 22px;
+}
+
+main h2 {
+  font-size: 15px;
+  margin: 0 0 8px;
+}
+
+main h2 .meta {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--dim);
+}
+
+.tpo-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.tpo-tip {
+  position: fixed;
+  z-index: 10;
+  max-width: 460px;
+  background: #1f2430f2;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  pointer-events: none;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+}
+
+.tip-title {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.tip-sub {
+  font-weight: 400;
+  color: var(--dim);
+}
+
+.tip-price {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: #ffb454;
+  margin-bottom: 4px;
+  word-break: break-all;
+}
+
+.tpo-tip table {
+  border-collapse: collapse;
+}
+
+.tpo-tip td {
+  padding: 1px 0;
+  color: var(--fg);
+}
+
+.tpo-tip td:first-child {
+  color: var(--dim);
+  padding-right: 14px;
+}

@@ -132,6 +132,21 @@ def standardize_bars(frame: pd.DataFrame) -> pd.DataFrame:
     return frame.sort_index()
 
 
+def auto_tick(bars: pd.DataFrame, min_ticks: int = 5) -> float:
+    """Euristica del vecchio programma (range giornaliero minimo / min_ticks),
+    con le guardie che mancavano: giorni a range nullo ignorati, tick > 0."""
+    daily_range = bars.groupby(pd.Index(bars.index).date).apply(
+        lambda day: float(day["high"].max() - day["low"].min())
+    )
+    daily_range = daily_range[daily_range > 0]
+    if daily_range.empty:
+        raise ValueError("tutti i giorni hanno range nullo: specifica il tick")
+    tick = round(daily_range.min() / min_ticks, 4)
+    if tick <= 0:
+        raise ValueError("tick automatico nullo (range minimi troppo piccoli): specifica il tick")
+    return tick
+
+
 def attach_footprint(profile: TPOProfile, footprint: pd.DataFrame) -> TPOProfile:
     """Aggregate a footprint frame onto the profile's integer levels.
 

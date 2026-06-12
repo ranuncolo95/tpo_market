@@ -40,7 +40,7 @@ Conforme alla documentazione [Sierra Chart — Time Price Opportunity Charts](ht
   tocca il motore.
 - **Pronto per l'order flow**: interfacce per dati bid/ask e footprint per
   livello di prezzo, agganciabili ai profili (stock e futures).
-- **Testato**: 55 test con valori di riferimento calcolati a mano.
+- **Testato**: 61 test con valori di riferimento calcolati a mano.
 
 ## Installazione
 
@@ -49,7 +49,7 @@ git clone <repo-url>
 cd tpo-engine
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-.venv/bin/python -m pytest -q          # 55 passed
+.venv/bin/python -m pytest -q          # 61 passed
 ```
 
 Requisiti: Python ≥ 3.10, numpy, pandas, pyarrow. `openpyxl` per l'export
@@ -118,6 +118,32 @@ POC / VAH / VAL / IBH / IBL / open / close.
 > Suggerimento: con i dati reali usa un `--tick` esplicito e stabile per
 > strumento. È ciò che rende le analisi riproducibili al crescere dello
 > storico.
+
+## Web app
+
+Visualizzazione interattiva degli stessi risultati: backend FastAPI che
+esegue l'analisi on-demand (nessun file intermedio) e frontend
+Vite + React + TypeScript con due grafici TPO impilati — sopra i **compositi
+(merge)**, sotto il **giornaliero** con gli indicatori di ogni giorno in
+righe allineate sotto la rispettiva colonna. Tooltip con tutti gli
+indicatori al passaggio del mouse; marker POC / Value Area / IB /
+open / close su ogni profilo.
+
+```bash
+# backend (dalla radice del repo, venv attivo)
+uvicorn webapp.backend.main:app --reload          # http://127.0.0.1:8000
+
+# frontend in sviluppo (proxy /api -> :8000)
+cd webapp/frontend && npm install && npm run dev  # http://localhost:5173
+
+# oppure build statico servito direttamente dal backend
+cd webapp/frontend && npm run build               # poi solo uvicorn, su :8000
+```
+
+Endpoint: `GET /api/symbols`, `GET /api/symbols/{sym}/range`,
+`GET /api/analysis?symbol&start&end&tick&recheck` (tick assente = euristica
+automatica). Lo store si cambia con la variabile d'ambiente `TPO_BARS_DB`
+(default `bars_db/`).
 
 ## Dati
 
@@ -246,6 +272,9 @@ tpo_engine/
   indicators.py    estrazione degli indicatori per periodo
   render.py        rendering a lettere / blocchi (testo, DataFrame, Excel/CSV)
   data.py          PriceGrid store, BarSource/OrderFlowSource, provider dati
+webapp/
+  backend/         API FastAPI (analysis, serialize, main)
+  frontend/        Vite + React + TS — grafici TPO su canvas
 examples/
   run_analysis.py  analisi completa da riga di comando
 scripts/

@@ -25,6 +25,7 @@ from .data import (
     ParquetBarStore,
     YFinanceSource,
     attach_footprint,
+    auto_tick,
     standardize_bars,
 )
 
@@ -52,5 +53,6 @@ __all__ = [
     "ParquetBarStore",
     "YFinanceSource",
     "attach_footprint",
+    "auto_tick",
     "standardize_bars",
 ]

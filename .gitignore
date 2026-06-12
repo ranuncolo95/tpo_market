@@ -30,6 +30,9 @@ build/
 dist/
 .eggs/
 
+# ---- Frontend (webapp/frontend) ----
+node_modules/
+
 # ---- Test / coverage ----
 .pytest_cache/
 .coverage
