@@ -6,7 +6,8 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      '/api': 'http://127.0.0.1:8000',
+      // la 8000 su questa macchina è spesso occupata da un altro progetto
+      '/api': process.env.VITE_API_TARGET ?? 'http://127.0.0.1:8765',
     },
   },
 })

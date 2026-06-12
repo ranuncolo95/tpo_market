@@ -64,28 +64,17 @@ export default function App() {
   const dayRows = useMemo<IndicatorRow[]>(() => {
     if (!data) return []
     const fromDay = (key: string) => data.daily.map((p) => formatValue(p.indicators[key]))
-    const byPeriod = new Map(data.dayIndicators.map((row) => [String(row['Period']), row]))
-    const fromComposite = (key: string) =>
-      data.daily.map((p) => formatValue(byPeriod.get(p.name)?.[key] ?? null))
     return [
-      { label: 'P.O.C.', values: fromDay('P.O.C. Price') },
+      { label: 'P.O.C. Count', values: fromDay('P.O.C. Count') },
       { label: 'V.A. High', values: fromDay('V.A. High') },
       { label: 'V.A. Low', values: fromDay('V.A. Low') },
-      { label: 'Close', values: fromDay('Close') },
+      { label: 'V.A. Count', values: fromDay('Value Area Count') },
+      { label: 'TPO Count', values: fromDay('TPO Count') },
+      { label: 'TPO > POC', values: fromDay('TPO Above POC') },
+      { label: 'TPO < POC', values: fromDay('TPO Below POC') },
       { label: 'Rot. Factor', values: fromDay('Rotation Factor') },
-      { label: 'IB High', values: fromDay('IB High') },
-      { label: 'IB Low', values: fromDay('IB Low') },
-      { label: 'Singles', values: fromDay('Single Prints') },
-      {
-        label: 'Tail B/S',
-        values: data.daily.map(
-          (p) =>
-            `${formatValue(p.indicators['Buying Tail'])}/${formatValue(p.indicators['Selling Tail'])}`,
-        ),
-      },
-      { label: 'Direzione', values: fromDay('Direction') },
-      { label: 'Evento', values: fromComposite('Event') },
-      { label: 'Composito', values: fromComposite('Composite') },
+      { label: 'Buying Tail', values: fromDay('Buying Tail') },
+      { label: 'Selling Tail', values: fromDay('Selling Tail') },
     ]
   }, [data])
 

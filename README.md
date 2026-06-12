@@ -131,13 +131,13 @@ open / close su ogni profilo.
 
 ```bash
 # backend (dalla radice del repo, venv attivo)
-uvicorn webapp.backend.main:app --reload          # http://127.0.0.1:8000
+uvicorn webapp.backend.main:app --reload --port 8765   # http://127.0.0.1:8765
 
-# frontend in sviluppo (proxy /api -> :8000)
-cd webapp/frontend && npm install && npm run dev  # http://localhost:5173
+# frontend in sviluppo (proxy /api -> :8765, override con VITE_API_TARGET)
+cd webapp/frontend && npm install && npm run dev       # http://localhost:5173
 
 # oppure build statico servito direttamente dal backend
-cd webapp/frontend && npm run build               # poi solo uvicorn, su :8000
+cd webapp/frontend && npm run build                    # poi solo uvicorn, su :8765
 ```
 
 Endpoint: `GET /api/symbols`, `GET /api/symbols/{sym}/range`,
