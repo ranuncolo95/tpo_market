@@ -112,11 +112,54 @@ main h2 .meta {
   color: var(--dim);
 }
 
+.tpo-panel {
+  position: relative;
+}
+
+.tpo-toolbar {
+  position: absolute;
+  top: 6px;
+  right: 10px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #1f2430cc;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.tpo-toolbar button {
+  background: none;
+  border: none;
+  color: var(--fg);
+  font-size: 15px;
+  line-height: 1;
+  width: 20px;
+  height: 20px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.tpo-toolbar button:hover {
+  background: var(--border);
+}
+
+.tpo-toolbar span {
+  min-width: 38px;
+  text-align: center;
+}
+
 .tpo-scroll {
   overflow-x: auto;
+  overflow-y: hidden;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--panel);
+  min-height: 220px;
 }
 
 .tpo-tip {

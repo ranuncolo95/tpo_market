@@ -65,11 +65,6 @@ export default function App() {
     if (!data) return []
     const fromDay = (key: string) => data.daily.map((p) => formatValue(p.indicators[key]))
     return [
-      { label: 'P.O.C. Count', values: fromDay('P.O.C. Count') },
-      { label: 'V.A. High', values: fromDay('V.A. High') },
-      { label: 'V.A. Low', values: fromDay('V.A. Low') },
-      { label: 'V.A. Count', values: fromDay('Value Area Count') },
-      { label: 'TPO Count', values: fromDay('TPO Count') },
       { label: 'TPO > POC', values: fromDay('TPO Above POC') },
       { label: 'TPO < POC', values: fromDay('TPO Below POC') },
       { label: 'Rot. Factor', values: fromDay('Rotation Factor') },
@@ -81,7 +76,6 @@ export default function App() {
   return (
     <div className="app">
       <header>
-        <h1>TPO viewer</h1>
         <Controls
           symbols={symbols}
           value={form}
@@ -108,6 +102,7 @@ export default function App() {
               tick={data.tick}
               decimals={data.decimals}
               kind="composite"
+              height="34vh"
             />
           </section>
           <section>
@@ -121,6 +116,7 @@ export default function App() {
               decimals={data.decimals}
               kind="daily"
               indicatorRows={dayRows}
+              height="48vh"
             />
           </section>
         </main>

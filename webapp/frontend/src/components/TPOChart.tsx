@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { IndicatorValue, Profile } from '../types'
 
-// Geometria del grafico (px CSS)
-const ROW_H = 16
+// Geometria base (px CSS, a zoom 1)
+const BASE_ROW_H = 18
+const BASE_FONT = 12
 const HEADER_H = 36
 const AXIS_W = 92
-const COL_PAD = 14
-const MIN_COL_W = 64
-const IND_ROW_H = 18
-const BAND_GAP = 6
+const BASE_COL_PAD = 14
+const BASE_MIN_COL_W = 64
+const IND_ROW_H = 17
+const ZOOM_MIN = 0.2
+const ZOOM_MAX = 2.5
+const ZOOM_STEP = 1.25
 
-const FONT_LETTERS = '12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
-const FONT_SMALL = '10.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
+const MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
+const FONT_SMALL = `10.5px ${MONO}`
 
 const COLORS = {
   panel: '#171a21',
@@ -27,7 +30,6 @@ const COLORS = {
   close: '#ff7a7a',
   header: '#8d99ad',
   dim: '#67718a',
-  bandBg: 'rgba(0, 0, 0, 0.25)',
   bandText: '#9fb0c8',
   up: '#38d39f',
   down: '#ff7a7a',
@@ -36,10 +38,10 @@ const COLORS = {
 function measureCharWidth(): number {
   const ctx = document.createElement('canvas').getContext('2d')
   if (!ctx) return 7.2
-  ctx.font = FONT_LETTERS
+  ctx.font = `${BASE_FONT}px ${MONO}`
   return ctx.measureText('M').width
 }
-const CHAR_W = measureCharWidth()
+const BASE_CHAR_W = measureCharWidth()
 
 const INVERSION_LABEL: Record<string, string> = {
   still_direction: 'continuazione',
@@ -50,17 +52,6 @@ const INVERSION_LABEL: Record<string, string> = {
 export interface IndicatorRow {
   label: string
   values: string[] // un valore per profilo, stesso ordine di `profiles`
-}
-
-interface Layout {
-  minLevel: number
-  maxLevel: number
-  nRows: number
-  cols: { x: number; w: number }[]
-  totalW: number
-  chartH: number
-  bandH: number
-  contentH: number
 }
 
 interface TooltipState {
@@ -78,6 +69,7 @@ interface TPOChartProps {
   decimals: number
   kind: 'composite' | 'daily'
   indicatorRows?: IndicatorRow[]
+  height: string // altezza CSS del pannello (es. "38vh")
 }
 
 const TOOLTIP_KEYS = [
@@ -86,15 +78,18 @@ const TOOLTIP_KEYS = [
   'Low',
   'Close',
   'P.O.C. Price',
+  'P.O.C. Count',
   'V.A. High',
   'V.A. Low',
+  'Value Area Count',
+  'TPO Count',
+  'TPO Above POC',
+  'TPO Below POC',
   'Rotation Factor',
   'IB High',
   'IB Low',
-  'Single Prints',
   'Buying Tail',
   'Selling Tail',
-  'Direction',
 ]
 
 function formatValue(value: IndicatorValue): string {
@@ -103,75 +98,98 @@ function formatValue(value: IndicatorValue): string {
   return String(value)
 }
 
-export default function TPOChart({ profiles, tick, decimals, kind, indicatorRows }: TPOChartProps) {
+export default function TPOChart({
+  profiles,
+  tick,
+  decimals,
+  kind,
+  indicatorRows,
+  height,
+}: TPOChartProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const [viewW, setViewW] = useState(0)
+  const [view, setView] = useState({ w: 0, h: 0 })
+  const [zoom, setZoom] = useState(1)
   const [tooltip, setTooltip] = useState<TooltipState | null>(null)
+  // stato dell'ultimo draw, per mappare il mouse su livelli/prezzi
+  const drawState = useRef({ rowH: BASE_ROW_H, minLevel: 0, maxLevel: 0, bandTop: 0 })
+  // ancora per mantenere il punto guardato quando cambia lo zoom
+  const zoomAnchor = useRef<{ ratio: number; viewportX: number } | null>(null)
 
   const toLevel = useCallback((price: number) => Math.round(price / tick), [tick])
 
-  const layout = useMemo<Layout>(() => {
-    const minLevel = Math.min(...profiles.map((p) => toLevel(p.lowPrice)))
-    const maxLevel = Math.max(...profiles.map((p) => toLevel(p.highPrice)))
-    const nRows = maxLevel - minLevel + 1
+  const layout = useMemo(() => {
+    const charW = BASE_CHAR_W * zoom
+    const pad = Math.max(4, BASE_COL_PAD * zoom)
+    const minW = Math.max(20, BASE_MIN_COL_W * zoom)
     let x = 0
     const cols = profiles.map((p) => {
       const maxLetters = Math.max(1, ...p.levels.map((l) => l.letters.length))
-      const w = Math.max(Math.ceil(maxLetters * CHAR_W) + COL_PAD, MIN_COL_W)
+      const w = Math.max(Math.ceil(maxLetters * charW) + pad, minW)
       const col = { x, w }
       x += w
       return col
     })
-    const chartH = HEADER_H + nRows * ROW_H
-    const bandH = indicatorRows?.length ? BAND_GAP + indicatorRows.length * IND_ROW_H + 4 : 0
-    return { minLevel, maxLevel, nRows, cols, totalW: x, chartH, bandH, contentH: chartH + bandH }
-  }, [profiles, toLevel, indicatorRows])
+    return { cols, totalW: x, charW }
+  }, [profiles, zoom])
 
-  const yOf = useCallback(
-    (level: number) => HEADER_H + (layout.maxLevel - level) * ROW_H,
-    [layout],
-  )
+  const bandH = indicatorRows?.length ? indicatorRows.length * IND_ROW_H + 10 : 0
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current
     const scroller = scrollRef.current
-    if (!canvas || !scroller || viewW === 0) return
+    if (!canvas || !scroller || view.w === 0 || view.h === 0) return
+    const { w: viewW, h: viewH } = view
     const scrollLeft = scroller.scrollLeft
-    const { contentH, chartH, cols, minLevel, maxLevel } = layout
+    const { cols, charW } = layout
 
-    // HiDPI, con guardia sull'area totale del canvas
-    let dpr = window.devicePixelRatio || 1
-    if (viewW * contentH * dpr * dpr > 80_000_000) dpr = 1
+    const dpr = window.devicePixelRatio || 1
     canvas.width = Math.round(viewW * dpr)
-    canvas.height = Math.round(contentH * dpr)
+    canvas.height = Math.round(viewH * dpr)
     canvas.style.width = `${viewW}px`
-    canvas.style.height = `${contentH}px`
+    canvas.style.height = `${viewH}px`
     const ctx = canvas.getContext('2d')
     if (!ctx) return
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
 
     ctx.fillStyle = COLORS.panel
-    ctx.fillRect(0, 0, viewW, contentH)
+    ctx.fillRect(0, 0, viewW, viewH)
 
-    // striping orizzontale dei livelli
-    ctx.fillStyle = COLORS.stripe
-    for (let level = maxLevel; level >= minLevel; level -= 2) {
-      ctx.fillRect(AXIS_W, yOf(level), viewW - AXIS_W, ROW_H)
-    }
-
-    // colonne visibili
+    // profili visibili -> range di prezzo dinamico
     const viewLo = scrollLeft
     const viewHi = scrollLeft + viewW - AXIS_W
+    let visible = profiles
+      .map((p, i) => ({ p, col: cols[i], i }))
+      .filter(({ col }) => col.x + col.w >= viewLo && col.x <= viewHi)
+    if (!visible.length) visible = profiles.map((p, i) => ({ p, col: cols[i], i }))
+    const minLevel = Math.min(...visible.map(({ p }) => toLevel(p.lowPrice))) - 1
+    const maxLevel = Math.max(...visible.map(({ p }) => toLevel(p.highPrice))) + 1
+    const nRows = maxLevel - minLevel + 1
+    const bandTop = viewH - bandH
+    const chartAreaH = bandTop - HEADER_H
+    const rowH = Math.min(chartAreaH / nRows, BASE_ROW_H * zoom)
+    const yOf = (level: number) => HEADER_H + (maxLevel - level) * rowH
+    drawState.current = { rowH, minLevel, maxLevel, bandTop }
+
+    const fontSize = Math.min(BASE_FONT * zoom, rowH - 1)
+    const fontLetters = `${fontSize.toFixed(1)}px ${MONO}`
+
+    // striping orizzontale dei livelli
+    if (rowH >= 5) {
+      ctx.fillStyle = COLORS.stripe
+      for (let level = maxLevel; level >= minLevel; level -= 2) {
+        ctx.fillRect(AXIS_W, yOf(level), viewW - AXIS_W, rowH)
+      }
+    }
+
     ctx.textBaseline = 'middle'
-    profiles.forEach((profile, i) => {
-      const col = cols[i]
-      if (col.x + col.w < viewLo || col.x > viewHi) return
+    let lastLabelEnd = -Infinity
+    for (const { p: profile, col, i } of visible) {
       const xs = AXIS_W + col.x - scrollLeft
 
       // banda Value Area
       const vahY = yOf(toLevel(profile.vahPrice))
-      const valY = yOf(toLevel(profile.valPrice)) + ROW_H
+      const valY = yOf(toLevel(profile.valPrice)) + rowH
       ctx.fillStyle = COLORS.vaFill
       ctx.fillRect(xs + 1, vahY, col.w - 2, valY - vahY)
       ctx.strokeStyle = COLORS.vaEdge
@@ -184,39 +202,43 @@ export default function TPOChart({ profiles, tick, decimals, kind, indicatorRows
       ctx.stroke()
 
       // staffa Initial Balance sul bordo sinistro
-      const ibTop = yOf(toLevel(profile.ibHigh))
-      const ibBottom = yOf(toLevel(profile.ibLow)) + ROW_H
       ctx.strokeStyle = COLORS.ib
-      ctx.lineWidth = 2
+      ctx.lineWidth = Math.min(2, Math.max(1, 2 * zoom))
       ctx.beginPath()
-      ctx.moveTo(xs + 2, ibTop)
-      ctx.lineTo(xs + 2, ibBottom)
+      ctx.moveTo(xs + 2, yOf(toLevel(profile.ibHigh)))
+      ctx.lineTo(xs + 2, yOf(toLevel(profile.ibLow)) + rowH)
       ctx.stroke()
 
-      // lettere TPO
-      ctx.font = FONT_LETTERS
+      // lettere TPO (o barre compatte quando il testo non è leggibile)
       ctx.save()
       ctx.beginPath()
-      ctx.rect(xs, HEADER_H, col.w, chartH - HEADER_H)
+      ctx.rect(xs, HEADER_H, col.w, chartAreaH)
       ctx.clip()
       const pocLevel = toLevel(profile.pocPrice)
+      const asBars = fontSize < 5
+      ctx.font = fontLetters
       for (const cell of profile.levels) {
         const level = toLevel(cell.price)
-        const y = yOf(level) + ROW_H / 2
+        const y = yOf(level)
         ctx.fillStyle = level === pocLevel ? COLORS.poc : COLORS.letters
-        ctx.fillText(cell.letters, xs + 7, y)
+        if (asBars) {
+          ctx.fillRect(xs + 4, y + rowH * 0.2, cell.letters.length * charW, Math.max(1, rowH * 0.6))
+        } else {
+          ctx.fillText(cell.letters, xs + Math.max(4, 7 * zoom), y + rowH / 2)
+        }
       }
       ctx.restore()
 
       // marker open (sinistra) e close (destra)
+      const markSize = Math.min(4, Math.max(2, rowH / 3))
       const mark = (level: number, color: string, atRight: boolean) => {
-        const y = yOf(level) + ROW_H / 2
-        const x0 = atRight ? xs + col.w - 4 : xs + 4
-        const dx = atRight ? -5 : 5
+        const y = yOf(level) + rowH / 2
+        const x0 = atRight ? xs + col.w - 3 : xs + 3
+        const dx = atRight ? -markSize - 1 : markSize + 1
         ctx.fillStyle = color
         ctx.beginPath()
-        ctx.moveTo(x0, y - 4)
-        ctx.lineTo(x0, y + 4)
+        ctx.moveTo(x0, y - markSize)
+        ctx.lineTo(x0, y + markSize)
         ctx.lineTo(x0 + dx, y)
         ctx.closePath()
         ctx.fill()
@@ -229,92 +251,143 @@ export default function TPOChart({ profiles, tick, decimals, kind, indicatorRows
       ctx.lineWidth = 1
       ctx.beginPath()
       ctx.moveTo(xs + col.w - 0.5, 0)
-      ctx.lineTo(xs + col.w - 0.5, contentH)
+      ctx.lineTo(xs + col.w - 0.5, viewH)
       ctx.stroke()
 
-      // intestazione colonna
-      ctx.font = FONT_SMALL
-      ctx.save()
-      ctx.beginPath()
-      ctx.rect(xs, 0, col.w, HEADER_H)
-      ctx.clip()
-      ctx.fillStyle = COLORS.header
-      const name = col.w < 84 ? profile.name.slice(5) : profile.name
-      ctx.fillText(name, xs + 7, 11)
-      if (kind === 'composite') {
-        const days = profile.mergedNames.length + 1
-        const arrow = profile.direction > 0 ? '↑' : profile.direction < 0 ? '↓' : '·'
-        const inv = profile.inversion ? ` ${INVERSION_LABEL[profile.inversion] ?? profile.inversion}` : ''
-        ctx.fillStyle = profile.direction > 0 ? COLORS.up : profile.direction < 0 ? COLORS.down : COLORS.dim
-        ctx.fillText(`${days}g ${arrow}${inv}`, xs + 7, 25)
-      } else {
-        const event = formatValue(profile.indicators['Direction'])
-        ctx.fillStyle = event === '1' ? COLORS.up : event === '-1' ? COLORS.down : COLORS.dim
-        ctx.fillText(`RF ${formatValue(profile.indicators['Rotation Factor'])}`, xs + 7, 25)
+      // intestazione colonna (salta le etichette che si sovrapporrebbero)
+      if (xs > lastLabelEnd + 4) {
+        ctx.font = FONT_SMALL
+        ctx.fillStyle = COLORS.header
+        const name = col.w < 84 ? profile.name.slice(5) : profile.name
+        ctx.fillText(name, xs + 4, 11)
+        lastLabelEnd = xs + ctx.measureText(name).width + 4
+        if (col.w >= 64) {
+          if (kind === 'composite') {
+            const days = profile.mergedNames.length + 1
+            const arrow = profile.direction > 0 ? '↑' : profile.direction < 0 ? '↓' : '·'
+            const inv = profile.inversion
+              ? ` ${INVERSION_LABEL[profile.inversion] ?? profile.inversion}`
+              : ''
+            ctx.fillStyle =
+              profile.direction > 0 ? COLORS.up : profile.direction < 0 ? COLORS.down : COLORS.dim
+            ctx.save()
+            ctx.beginPath()
+            ctx.rect(xs, 0, col.w, HEADER_H)
+            ctx.clip()
+            ctx.fillText(`${days}g ${arrow}${inv}`, xs + 4, 25)
+            ctx.restore()
+          } else {
+            const dir = formatValue(profile.indicators['Direction'])
+            ctx.fillStyle = dir === '1' ? COLORS.up : dir === '-1' ? COLORS.down : COLORS.dim
+            ctx.fillText(`RF ${formatValue(profile.indicators['Rotation Factor'])}`, xs + 4, 25)
+          }
+        }
       }
-      ctx.restore()
 
       // banda indicatori sotto la colonna
       if (indicatorRows?.length) {
         ctx.font = FONT_SMALL
         ctx.save()
         ctx.beginPath()
-        ctx.rect(xs, chartH, col.w, contentH - chartH)
+        ctx.rect(xs, bandTop, col.w, bandH)
         ctx.clip()
         ctx.fillStyle = COLORS.bandText
         indicatorRows.forEach((row, r) => {
-          const y = chartH + BAND_GAP + r * IND_ROW_H + IND_ROW_H / 2
-          ctx.fillText(row.values[i] ?? '', xs + 7, y)
+          ctx.fillText(row.values[i] ?? '', xs + 4, bandTop + 6 + r * IND_ROW_H + IND_ROW_H / 2)
         })
         ctx.restore()
       }
-    })
+    }
 
-    // sfondo e righe della banda indicatori
     if (indicatorRows?.length) {
       ctx.strokeStyle = COLORS.grid
       ctx.beginPath()
-      ctx.moveTo(0, chartH + 0.5)
-      ctx.lineTo(viewW, chartH + 0.5)
+      ctx.moveTo(0, bandTop + 0.5)
+      ctx.lineTo(viewW, bandTop + 0.5)
       ctx.stroke()
     }
 
-    // asse prezzi + etichette banda (sticky a sinistra)
+    // asse prezzi + etichette banda (fissi a sinistra)
     ctx.fillStyle = COLORS.axis
-    ctx.fillRect(0, 0, AXIS_W, contentH)
+    ctx.fillRect(0, 0, AXIS_W, viewH)
     ctx.strokeStyle = COLORS.grid
     ctx.beginPath()
     ctx.moveTo(AXIS_W - 0.5, 0)
-    ctx.lineTo(AXIS_W - 0.5, contentH)
+    ctx.lineTo(AXIS_W - 0.5, viewH)
     ctx.stroke()
     ctx.font = FONT_SMALL
     ctx.fillStyle = COLORS.dim
     ctx.textAlign = 'right'
-    const step = Math.max(1, Math.ceil(20 / ROW_H))
+    const step = Math.max(1, Math.ceil(16 / rowH))
     for (let level = maxLevel; level >= minLevel; level -= step) {
-      ctx.fillText((level * tick).toFixed(decimals), AXIS_W - 8, yOf(level) + ROW_H / 2)
+      ctx.fillText((level * tick).toFixed(decimals), AXIS_W - 8, yOf(level) + rowH / 2)
     }
     ctx.textAlign = 'left'
     if (indicatorRows?.length) {
       ctx.fillStyle = COLORS.bandText
       indicatorRows.forEach((row, r) => {
-        ctx.fillText(row.label, 8, chartH + BAND_GAP + r * IND_ROW_H + IND_ROW_H / 2)
+        ctx.fillText(row.label, 8, bandTop + 6 + r * IND_ROW_H + IND_ROW_H / 2)
       })
     }
-  }, [layout, profiles, viewW, tick, decimals, kind, indicatorRows, toLevel, yOf])
+  }, [layout, profiles, view, zoom, tick, decimals, kind, indicatorRows, bandH, toLevel])
 
   useEffect(() => {
     const scroller = scrollRef.current
     if (!scroller) return
-    const observer = new ResizeObserver(() => setViewW(scroller.clientWidth))
+    const observer = new ResizeObserver(() =>
+      setView({ w: scroller.clientWidth, h: scroller.clientHeight }),
+    )
     observer.observe(scroller)
-    setViewW(scroller.clientWidth)
+    setView({ w: scroller.clientWidth, h: scroller.clientHeight })
     return () => observer.disconnect()
   }, [])
 
+  // dopo un cambio di zoom, ripristina il punto che si stava guardando
   useEffect(() => {
+    const scroller = scrollRef.current
+    if (scroller && zoomAnchor.current) {
+      const { ratio, viewportX } = zoomAnchor.current
+      zoomAnchor.current = null
+      scroller.scrollLeft = ratio * layout.totalW - (viewportX - AXIS_W)
+    }
     draw()
-  }, [draw])
+  }, [draw, layout.totalW])
+
+  const applyZoom = useCallback(
+    (factor: number, viewportX?: number) => {
+      const scroller = scrollRef.current
+      setZoom((z) => {
+        const next = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z * factor))
+        if (next !== z && scroller && layout.totalW > 0) {
+          const anchorX = viewportX ?? AXIS_W + (view.w - AXIS_W) / 2
+          zoomAnchor.current = {
+            ratio: (scroller.scrollLeft + anchorX - AXIS_W) / layout.totalW,
+            viewportX: anchorX,
+          }
+        }
+        return next
+      })
+    },
+    [layout.totalW, view.w],
+  )
+
+  // rotella: scroll orizzontale; con Ctrl: zoom (listener non-passive per il preventDefault)
+  useEffect(() => {
+    const scroller = scrollRef.current
+    if (!scroller) return
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey) {
+        e.preventDefault()
+        applyZoom(e.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP, e.offsetX)
+      } else if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        e.preventDefault()
+        scroller.scrollLeft += e.deltaY
+        requestAnimationFrame(draw)
+      }
+    }
+    scroller.addEventListener('wheel', onWheel, { passive: false })
+    return () => scroller.removeEventListener('wheel', onWheel)
+  }, [applyZoom, draw])
 
   const onScroll = useCallback(() => {
     requestAnimationFrame(draw)
@@ -338,16 +411,18 @@ export default function TPOChart({ profiles, tick, decimals, kind, indicatorRows
         return
       }
       const profile = profiles[index]
-      const level = layout.maxLevel - Math.floor((py - HEADER_H) / ROW_H)
-      const cell = profile.levels.find((l) => toLevel(l.price) === level)
-      const priceLine =
-        py >= HEADER_H && level >= layout.minLevel && level <= layout.maxLevel
-          ? `${(level * tick).toFixed(decimals)}  ×${cell ? cell.count : 0}  ${cell ? cell.letters : ''}`
-          : ''
+      const { rowH, minLevel, maxLevel, bandTop } = drawState.current
+      const level = maxLevel - Math.floor((py - HEADER_H) / rowH)
+      const inChart = py >= HEADER_H && py < bandTop && level >= minLevel && level <= maxLevel
+      const cell = inChart ? profile.levels.find((l) => toLevel(l.price) === level) : undefined
+      const priceLine = inChart
+        ? `${(level * tick).toFixed(decimals)}  ×${cell ? cell.count : 0}  ${cell ? cell.letters : ''}`
+        : ''
       const subtitleParts: string[] = []
       if (kind === 'composite') {
         subtitleParts.push(`${profile.mergedNames.length + 1} giorni`)
-        if (profile.inversion) subtitleParts.push(INVERSION_LABEL[profile.inversion] ?? profile.inversion)
+        if (profile.inversion)
+          subtitleParts.push(INVERSION_LABEL[profile.inversion] ?? profile.inversion)
       }
       setTooltip({
         x: e.clientX + 14,
@@ -364,14 +439,25 @@ export default function TPOChart({ profiles, tick, decimals, kind, indicatorRows
   if (!profiles.length) return null
 
   return (
-    <div className="tpo-scroll" ref={scrollRef} onScroll={onScroll}>
-      <div style={{ width: AXIS_W + layout.totalW, height: layout.contentH }}>
-        <canvas
-          ref={canvasRef}
-          style={{ position: 'sticky', left: 0, display: 'block' }}
-          onMouseMove={onMouseMove}
-          onMouseLeave={() => setTooltip(null)}
-        />
+    <div className="tpo-panel">
+      <div className="tpo-toolbar">
+        <button type="button" onClick={() => applyZoom(1 / ZOOM_STEP)} title="Zoom out (Ctrl+rotella)">
+          −
+        </button>
+        <span>{Math.round(zoom * 100)}%</span>
+        <button type="button" onClick={() => applyZoom(ZOOM_STEP)} title="Zoom in (Ctrl+rotella)">
+          +
+        </button>
+      </div>
+      <div className="tpo-scroll" ref={scrollRef} onScroll={onScroll} style={{ height }}>
+        <div style={{ width: AXIS_W + layout.totalW, height: '100%' }}>
+          <canvas
+            ref={canvasRef}
+            style={{ position: 'sticky', left: 0, display: 'block' }}
+            onMouseMove={onMouseMove}
+            onMouseLeave={() => setTooltip(null)}
+          />
+        </div>
       </div>
       {tooltip && (
         <div className="tpo-tip" style={{ left: tooltip.x, top: tooltip.y }}>
