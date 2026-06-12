@@ -1,0 +1,58 @@
+# ---- Dati (non versionare: pesanti e/o rigenerabili) ----
+# Sorgente grezzo IBD (~6.5 GB)
+stock_data_db/
+# Parquet generati da scripts/export_to_parquet.py (~434 MB)
+bars_db/
+# Export di analisi generati (CSV/XLSX/Parquet)
+output/
+
+# File di dati generici
+*.ibd
+*.parquet
+*.xlsx
+*.csv
+*.db
+*.sqlite
+*.sqlite3
+
+# ---- Ambiente virtuale ----
+.venv/
+venv/
+env/
+ENV/
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+build/
+dist/
+.eggs/
+
+# ---- Test / coverage ----
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.mypy_cache/
+.ruff_cache/
+
+# ---- Claude Code (impostazioni locali) ----
+.claude/settings.local.json
+
+# ---- Editor / OS ----
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# ---- Segreti / configurazione locale ----
+.env
+.env.*
+*.local
+credentials.json
+secrets.*
