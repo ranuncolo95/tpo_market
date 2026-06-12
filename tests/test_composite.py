@@ -184,6 +184,70 @@ def test_indicators_frame_tracks_active_composite():
         assert column in frame.columns
 
 
+def wide(name, center, close=None):
+    """Wide profile: range [c-10, c+10], POC c, value area [c-4, c+5]."""
+    subs = [
+        SubPeriod(start=0, lo=center - 10, hi=center + 10),
+        SubPeriod(start=1, lo=center - 4, hi=center + 4),
+        SubPeriod(
+            start=2,
+            lo=center - 4,
+            hi=center + 4,
+            close_level=close if close is not None else center,
+        ),
+    ]
+    return TPOProfile(name, GRID, subs)
+
+
+def test_wide_reference_values():
+    p = wide("p", 103)
+    assert p.poc_level == 103
+    assert (p.value_area.low, p.value_area.high) == (99, 108)
+
+
+def test_merge_engulfing_value_area_overlap():
+    # POC 103 and close 103 sit outside d1's VA [98, 102] and the range
+    # 93..113 is not an inside day, but the VAs share [99, 102]: 4 of the
+    # smaller VA's 5 levels (0.8 >= 0.6) -> merge.
+    builder = run([peaked("d1", 100), wide("d2", 103)])
+    assert kinds(builder) == ["start", "merge"]
+
+
+def test_va_overlap_merge_can_be_disabled():
+    builder = run(
+        [peaked("d1", 100), wide("d2", 103)],
+        MergeConfig(va_overlap_merge_ratio=None),
+    )
+    assert kinds(builder) == ["start", "new"]
+
+
+def test_still_direction_with_partial_overlap():
+    # d4's VA [122, 126] overlaps d2's [118, 122] by one level, but 4 of its
+    # 5 levels (0.8) are beyond it: still a continuation, not a neutral
+    # collapse like the old all-or-nothing comparison produced.
+    builder = run(
+        [peaked("d1", 100), peaked("d2", 120), peaked("d3", 80), peaked("d4", 124)]
+    )
+    assert kinds(builder) == ["start", "new", "new", "still_direction"]
+
+
+def test_keep_inversion_with_partial_overlap():
+    # d4 bounces to VA [134, 138], touching d2's [138, 142] by one level;
+    # 4 of 5 levels stay below it: the inversion holds.
+    builder = run(
+        [peaked("d1", 100), peaked("d2", 140), peaked("d3", 60), peaked("d4", 136)]
+    )
+    assert kinds(builder) == ["start", "new", "new", "keep_inversion"]
+
+
+def test_inversion_fraction_one_restores_all_or_nothing():
+    builder = run(
+        [peaked("d1", 100), peaked("d2", 120), peaked("d3", 80), peaked("d4", 124)],
+        MergeConfig(inversion_min_va_fraction=1.0),
+    )
+    assert kinds(builder) == ["start", "new", "new", "neutral"]
+
+
 def test_inputs_are_not_mutated_by_default():
     d1, d2 = peaked("d1", 100), peaked("d2", 101)
     run([d1, d2])

@@ -59,6 +59,14 @@ class ValueArea:
     def contains(self, level: int) -> bool:
         return self.low <= level <= self.high
 
+    @property
+    def n_levels(self) -> int:
+        return self.high - self.low + 1
+
+    def overlap_levels(self, other: "ValueArea") -> int:
+        """Number of integer levels shared with ``other`` (0 if disjoint)."""
+        return max(0, min(self.high, other.high) - max(self.low, other.low) + 1)
+
 
 class TPOProfile:
     """TPO profile over one or more sub-periods, on an integer PriceGrid.
