@@ -232,6 +232,7 @@ export default function App() {
               kind="composite"
               height="62vh"
               zones={debug.zones}
+              pinToEndKey={debug.step}
               pendingIndex={debug.pendingDay ? debug.composites.length : undefined}
               projectVa={
                 debug.pendingDay && debug.composites.length

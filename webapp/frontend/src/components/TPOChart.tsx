@@ -80,6 +80,9 @@ interface TPOChartProps {
   pendingIndex?: number // debug: colonna "in valutazione" (bordo tratteggiato)
   projectVa?: { vah: number; val: number } | null // debug: VA del composite attivo proiettata
   zones?: InversionZone[] // zone rifiutate proiettate fino al tocco (o al bordo destro)
+  // quando questo valore cambia, la vista scrolla all'estremo destro (ultimo
+  // periodo); tra un cambio e l'altro lo scroll orizzontale resta libero
+  pinToEndKey?: number | string
 }
 
 const TOOLTIP_KEYS = [
@@ -118,6 +121,7 @@ export default function TPOChart({
   pendingIndex,
   projectVa,
   zones,
+  pinToEndKey,
 }: TPOChartProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -456,6 +460,19 @@ export default function TPOChart({
     }
     draw()
   }, [draw, layout.totalW])
+
+  // quando cambia pinToEndKey (es. uno step del debug) porta la vista
+  // sull'ultimo periodo; lo scroll manuale tra uno step e l'altro non
+  // ritocca questo perché la chiave resta invariata
+  const lastPin = useRef<number | string | undefined>(undefined)
+  useEffect(() => {
+    if (pinToEndKey === undefined || pinToEndKey === lastPin.current) return
+    const scroller = scrollRef.current
+    if (!scroller || layout.totalW === 0) return
+    lastPin.current = pinToEndKey
+    scroller.scrollLeft = scroller.scrollWidth
+    requestAnimationFrame(draw)
+  }, [pinToEndKey, layout.totalW, draw])
 
   const applyZoom = useCallback(
     (factor: number, viewportX?: number) => {
