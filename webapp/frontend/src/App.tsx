@@ -47,6 +47,9 @@ export default function App() {
   const { data, loading, error, run } = useAnalysis()
   const [loadError, setLoadError] = useState<string | null>(null)
 
+  // vista standard: solo il composite; il bottone passa ai grafici giornalieri
+  const [showDaily, setShowDaily] = useState(false)
+
   // modalità debug passo-passo: parametri congelati all'avvio, una richiesta
   // per step (l'id scarta le risposte arrivate fuori ordine, es. slider)
   const [debug, setDebug] = useState<DebugStepResponse | null>(null)
@@ -145,12 +148,18 @@ export default function App() {
   const dayRows = useMemo<IndicatorRow[]>(() => {
     if (!data) return []
     const fromDay = (key: string) => data.daily.map((p) => formatValue(p.indicators[key]))
+    // metriche di stato mercato (VA del giorno vs composite di riferimento):
+    // stanno in dayIndicators, allineate per indice ai profili giornalieri
+    const fromState = (key: string) => data.dayIndicators.map((r) => formatValue(r[key]))
     return [
       { label: 'TPO > POC', values: fromDay('TPO Above POC') },
       { label: 'TPO < POC', values: fromDay('TPO Below POC') },
       { label: 'Rot. Factor', values: fromDay('Rotation Factor') },
       { label: 'Buying Tail', values: fromDay('Buying Tail') },
       { label: 'Selling Tail', values: fromDay('Selling Tail') },
+      { label: 'VA Overlap %', values: fromState('VA Overlap %') },
+      { label: 'Value Shift', values: fromState('Value Shift') },
+      { label: 'POC Shift', values: fromState('POC Shift') },
     ]
   }, [data])
 
@@ -221,12 +230,22 @@ export default function App() {
                 {describeEvent(debug.appliedEvent)}
               </div>
               {debug.pendingEvent ? (
-                <div>
-                  <span className="eval-label eval-pending">
-                    In valutazione ({debug.pendingEvent.period}):
-                  </span>{' '}
-                  {describeEvent(debug.pendingEvent)}
-                </div>
+                <>
+                  <div>
+                    <span className="eval-label eval-pending">
+                      In valutazione ({debug.pendingEvent.period}):
+                    </span>{' '}
+                    {describeEvent(debug.pendingEvent)}
+                  </div>
+                  {debug.pendingMetrics && (
+                    <div>
+                      <span className="eval-label">Stato mercato (vs {debug.appliedEvent.composite}):</span>{' '}
+                      VA dentro riferimento {formatValue(debug.pendingMetrics['VA Overlap %'])}% ·
+                      migrazione valore {formatValue(debug.pendingMetrics['Value Shift'])} ·
+                      migrazione POC {formatValue(debug.pendingMetrics['POC Shift'])}
+                    </div>
+                  )}
+                </>
               ) : (
                 <div>Fine del debug: tutti i giorni sono stati processati.</div>
               )}
@@ -254,38 +273,51 @@ export default function App() {
       )}
 
       {!debug && data && (
-        <main>
+        <main className="single-view">
           <section>
-            <h2>
-              Compositi (merge) — {data.symbol}
-              <span className="meta">
-                {' '}
-                tick {data.tick} · {data.composites.length} compositi da {data.daily.length} giorni
-              </span>
-            </h2>
-            <TPOChart
-              profiles={data.composites}
-              tick={data.tick}
-              decimals={data.decimals}
-              kind="composite"
-              height="34vh"
-              zones={data.zones}
-            />
-          </section>
-          <section>
-            <h2>
-              Giornaliero — {data.symbol}
-              <span className="meta"> indicatori per giorno sotto ogni colonna</span>
-            </h2>
-            <TPOChart
-              profiles={data.daily}
-              tick={data.tick}
-              decimals={data.decimals}
-              kind="daily"
-              indicatorRows={dayRows}
-              height="48vh"
-              zones={data.zones}
-            />
+            <div className="view-head">
+              {showDaily ? (
+                <h2>
+                  Giornaliero — {data.symbol}
+                  <span className="meta"> indicatori per giorno sotto ogni colonna</span>
+                </h2>
+              ) : (
+                <h2>
+                  Compositi (merge) — {data.symbol}
+                  <span className="meta">
+                    {' '}
+                    tick {data.tick} · {data.composites.length} compositi da {data.daily.length} giorni
+                  </span>
+                </h2>
+              )}
+              <button
+                type="button"
+                className="view-toggle"
+                onClick={() => setShowDaily((v) => !v)}
+              >
+                {showDaily ? 'Mostra composite' : 'Mostra giornalieri'}
+              </button>
+            </div>
+            {showDaily ? (
+              <TPOChart
+                profiles={data.daily}
+                tick={data.tick}
+                decimals={data.decimals}
+                kind="daily"
+                indicatorRows={dayRows}
+                fill
+                zones={data.zones}
+              />
+            ) : (
+              <TPOChart
+                profiles={data.composites}
+                tick={data.tick}
+                decimals={data.decimals}
+                kind="composite"
+                fill
+                zones={data.zones}
+              />
+            )}
           </section>
         </main>
       )}

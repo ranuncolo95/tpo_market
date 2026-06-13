@@ -131,6 +131,11 @@ def test_debug_step_matches_incremental_builder(client, reference):
     assert body["pendingEvent"]["kind"] == full_event.kind
     assert body["pendingEvent"]["detail"] == full_event.detail
 
+    # metriche di stato mercato del giorno pendente
+    assert body["pendingMetrics"] is not None
+    for key in ("VA Overlap %", "Value Shift", "POC Shift"):
+        assert key in body["pendingMetrics"]
+
 
 def test_debug_step_clamps_and_ends(client, reference):
     daily, _ = reference
@@ -150,6 +155,16 @@ def test_debug_step_clamps_and_ends(client, reference):
     ).json()
     assert len(first["composites"]) == 1
     assert first["appliedEvent"]["kind"] == "start"
+
+
+def test_day_indicators_carry_market_state_metrics(response):
+    rows = response["dayIndicators"]
+    for key in ("VA Overlap %", "Value Shift", "POC Shift"):
+        assert key in rows[0]
+    # Primo giorno senza riferimento -> metriche nulle; almeno un giorno
+    # successivo le ha valorizzate.
+    assert rows[0]["VA Overlap %"] is None
+    assert any(r["VA Overlap %"] is not None for r in rows[1:])
 
 
 def test_auto_tick_and_errors(client):

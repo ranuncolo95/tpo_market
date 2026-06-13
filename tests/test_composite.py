@@ -1,3 +1,4 @@
+import pandas as pd
 import pytest
 
 from tpo_engine import CompositeBuilder, MergeConfig, PriceGrid, SubPeriod, TPOProfile
@@ -433,6 +434,33 @@ def test_b_shape_down_attempt_anchors_zone_at_poc():
     zone = builder.zones[0]
     assert zone.direction == -1
     assert (zone.low_level, zone.high_level) == (55, 58)
+
+
+def test_value_area_metrics_against_reference():
+    from tpo_engine.indicators import value_area_metrics
+
+    # ref VA [98, 102], cur VA [101, 105]: overlap [101, 102] = 2 of cur's 5
+    # levels; value/POC migrate up by 3.
+    ref, cur = peaked("ref", 100), peaked("cur", 103)
+    m = value_area_metrics(ref, cur)
+    assert m["VA Overlap %"] == 40.0
+    assert m["Value Shift"] == 3.0
+    assert m["POC Shift"] == 3.0
+
+
+def test_indicators_carry_market_state_metrics():
+    builder = run([peaked("d1", 100), peaked("d2", 103), peaked("d3", 120)])
+    frame = builder.indicators
+    for col in ("VA Overlap %", "Value Shift", "POC Shift"):
+        assert col in frame.columns
+    # First day has no reference composite -> metrics are absent (NaN).
+    assert pd.isna(frame.loc["d1", "VA Overlap %"])
+    # d2 vs d1 reference: partial overlap, value migrated up.
+    assert frame.loc["d2", "VA Overlap %"] == 40.0
+    assert frame.loc["d2", "Value Shift"] == 3.0
+    # d3 broke away entirely from d2's value: no overlap.
+    assert frame.loc["d3", "VA Overlap %"] == 0.0
+    assert frame.loc["d3", "Value Shift"] == 17.0
 
 
 def test_inputs_are_not_mutated_by_default():

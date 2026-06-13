@@ -91,7 +91,7 @@ from dataclasses import dataclass, field
 
 import pandas as pd
 
-from .indicators import indicator_row
+from .indicators import indicator_row, value_area_metrics
 from .profile import TPOProfile
 
 
@@ -173,6 +173,10 @@ class CompositeBuilder:
         period.attempted_direction = 0
         period.inversion = None
 
+        # Reference value area = the active composite *before* this period is
+        # processed (the established value this period is measured against).
+        reference = self.composites[-1] if self.composites else None
+
         # Open zones are reached by periods *after* their creation: checking
         # here, before processing, keeps the period that resolves the
         # inversion from touching the zone it just created.
@@ -214,6 +218,9 @@ class CompositeBuilder:
         row = indicator_row(active)
         row["Composite"] = active.name
         row["Event"] = event.kind
+        # This period's value area vs the reference composite (market state).
+        if reference is not None:
+            row.update(value_area_metrics(reference, period))
         self._rows.append(row)
         self._index.append(period.name)
         return event

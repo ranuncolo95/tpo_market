@@ -44,6 +44,29 @@ def indicator_row(profile: TPOProfile) -> dict[str, object]:
     }
 
 
+def value_area_metrics(reference: TPOProfile, period: TPOProfile) -> dict[str, object]:
+    """Market-state metrics of ``period``'s value area against the reference
+    (the previous active composite). Continuous measures, no labels:
+
+    - ``"VA Overlap %"``: share of the current value area that overlaps the
+      reference -- 100 = fully inside the established value (acceptance /
+      balance), 0 = entirely outside it (breakout / expansion).
+    - ``"Value Shift"``: migration of the value-area midpoint, in price
+      (signed; > 0 = value moved up, < 0 = down).
+    - ``"POC Shift"``: migration of the point of control, in price (signed).
+    """
+    ref_va, cur_va = reference.value_area, period.value_area
+    overlap = ref_va.overlap_levels(cur_va)
+    ref_mid = (reference.val_price + reference.vah_price) / 2.0
+    cur_mid = (period.val_price + period.vah_price) / 2.0
+    dec = period.grid.decimals
+    return {
+        "VA Overlap %": round(100.0 * overlap / cur_va.n_levels, 1),
+        "Value Shift": round(cur_mid - ref_mid, dec),
+        "POC Shift": round(period.poc_price - reference.poc_price, dec),
+    }
+
+
 def indicators_frame(profiles: Iterable[TPOProfile]) -> pd.DataFrame:
     """One indicator row per profile, indexed by profile name."""
     profiles = list(profiles)

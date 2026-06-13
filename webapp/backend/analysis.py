@@ -21,6 +21,8 @@ from tpo_engine import (
     auto_tick,
 )
 
+from tpo_engine.indicators import value_area_metrics
+
 from .serialize import _clean, profile_dict, zone_dict
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -125,9 +127,12 @@ def debug_step(
     # snapshot prima dell'add pendente, che muterebbe zone e composites
     zones = [zone_dict(z, grid) for z in builder.zones]
 
-    pending_day = pending_event = None
+    pending_day = pending_event = pending_metrics = None
     if step + 1 < len(profiles):
         nxt = profiles[step + 1]
+        # metriche di stato mercato del giorno pendente vs composite attivo
+        reference = builder.composites[-1]
+        pending_metrics = {k: _clean(v) for k, v in value_area_metrics(reference, nxt).items()}
         pending_event = _event_dict(builder.add(nxt))
         pending_day = profile_dict(nxt)
 
@@ -143,4 +148,5 @@ def debug_step(
         "appliedEvent": _event_dict(applied),
         "pendingDay": pending_day,
         "pendingEvent": pending_event,
+        "pendingMetrics": pending_metrics,
     }

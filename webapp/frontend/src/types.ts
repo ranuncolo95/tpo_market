@@ -71,4 +71,6 @@ export interface DebugStepResponse {
   appliedEvent: CompositeEvent // decisione applicata allo step corrente
   pendingDay: Profile | null // giorno successivo in valutazione (null a fine corsa)
   pendingEvent: CompositeEvent | null // cosa farà il builder quando si avanza
+  // metriche stato mercato del giorno pendente vs composite attivo
+  pendingMetrics: Record<string, IndicatorValue> | null
 }
