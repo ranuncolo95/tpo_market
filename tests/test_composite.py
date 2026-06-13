@@ -302,6 +302,66 @@ def test_neutral_composite_is_not_an_inversion_leg():
     assert builder.composites[2].direction == 0
 
 
+def test_inversion_resolves_after_merge_flips_direction():
+    # a3 starts +1 (close 155 above a2's VA [148, 152]); absorbing a4 drags
+    # its close to 120, below it: direction is re-derived as -1, which
+    # resumes a1's -1 against a2. The settle pass evaluates the triple right
+    # away: a3+a4's VA [128, 132] sits entirely on a2's side of a1's VA
+    # [98, 102], so the inversion holds and a3+a4 folds into a2. Before the
+    # cascade this could only happen when a *new* composite was appended.
+    builder = run(
+        [
+            peaked("a0", 200),
+            peaked("a1", 100),
+            peaked("a2", 150),
+            peaked("a3", 130, close=155),
+            peaked("a4", 130, close=120),
+        ]
+    )
+    assert kinds(builder) == ["start", "new", "new", "new", "keep_inversion"]
+    assert len(builder.composites) == 3
+    active = builder.composites[-1]
+    assert active.name == "a2"
+    assert {"a3", "a4"} <= set(active.merged_names)
+
+
+def test_cascade_merge_after_still_direction():
+    # d4 confirms d2's up-move (still_direction), folding the pullback d3
+    # into d2. The enlarged d2+d3 value area now contains d4's POC, so with
+    # the recheck flag the cascade folds d4 in as well.
+    builder = run(
+        [peaked("d1", 100), peaked("d2", 150), peaked("d3", 120), peaked("d4", 155)],
+        MergeConfig(recheck_previous_after_merge=True),
+    )
+    assert kinds(builder) == ["start", "new", "new", "remerge_previous"]
+    assert len(builder.composites) == 2
+    active = builder.composites[-1]
+    assert active.name == "d2"
+    assert {"d3", "d4"} <= set(active.merged_names)
+    assert "pullback" in builder.events[-1].detail
+
+
+def test_inside_day_can_touch_extremes():
+    # Same range as the composite (95..105), POC and close at the top edge,
+    # outside d1's VA [98, 102]; with the overlap rule disabled only the
+    # inside-day rule applies, and equal extremes now count as inside.
+    touching = TPOProfile(
+        "d2",
+        GRID,
+        [
+            SubPeriod(start=0, lo=95, hi=105),
+            SubPeriod(start=1, lo=103, hi=105),
+            SubPeriod(start=2, lo=104, hi=105),
+            SubPeriod(start=3, lo=105, hi=105, close_level=105),
+        ],
+    )
+    builder = run(
+        [peaked("d1", 100), touching],
+        MergeConfig(va_overlap_merge_ratio=None),
+    )
+    assert kinds(builder) == ["start", "merge"]
+
+
 def test_inputs_are_not_mutated_by_default():
     d1, d2 = peaked("d1", 100), peaked("d2", 101)
     run([d1, d2])

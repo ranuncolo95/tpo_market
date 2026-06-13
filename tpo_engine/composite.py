@@ -39,6 +39,15 @@ forces the neutral collapse; 1.0 reproduces the old all-or-nothing test):
   into ``prev2`` (in chronological order, so the merged close is ``now``'s
   close) and the composite direction resets to 0.
 
+Settling -- every merge or fold changes the active composite's value area
+and direction, which can in turn make the last two composites mergeable
+(gated by ``recheck_previous_after_merge``) or the last triple an
+inversion, so both checks are repeated until the list is stable. In
+particular an inversion can now resolve on a plain merge whose close flips
+the composite's direction. Each ``add`` still records exactly one event:
+its kind is the final step of the cascade, ``detail`` lists the
+intermediate ones.
+
 Fixes vs the original implementation:
 - the inversion label is recomputed from scratch on every period (the old
   ``check_inversion`` returned a stale label left on ``period_prev1`` by a
@@ -80,8 +89,9 @@ class MergeConfig:
     # inversion; anything in between is neutral. 1.0 requires the whole
     # value area, i.e. the old behaviour.
     inversion_min_va_fraction: float = 0.8
-    # After merging a period, re-check the merge condition between the
-    # updated composite and the previous one ("Miglioramenti" docx item).
+    # Re-check the merge condition between the last two composites whenever
+    # the active one changed -- multi-pass, also after inversion folds
+    # (generalizes the "Miglioramenti" docx item).
     recheck_previous_after_merge: bool = False
 
 
@@ -90,9 +100,11 @@ class CompositeEvent:
     """What happened when one period was processed."""
 
     period: object  # name of the period that was added
-    kind: str  # start | merge | remerge_previous | new | still_direction | keep_inversion | neutral
+    # start | merge | remerge_previous | new | still_direction |
+    # keep_inversion | neutral -- the final step of the settling cascade.
+    kind: str
     composite: object  # name of the active composite after the step
-    detail: str = ""
+    detail: str = ""  # intermediate cascade steps, "; "-separated
 
 
 class CompositeBuilder:
@@ -126,20 +138,8 @@ class CompositeBuilder:
             active = self.composites[-1]
             if self._should_merge(active, period):
                 active.merge(period)
-                kind = "merge"
-                detail = ""
-                if (
-                    self.config.recheck_previous_after_merge
-                    and len(self.composites) >= 2
-                    and self._should_merge(self.composites[-2], active)
-                ):
-                    previous = self.composites[-2]
-                    previous.merge(active)
-                    self.composites.pop()
-                    kind = "remerge_previous"
-                    detail = f"composite {active.name} folded into {previous.name}"
                 self._refresh_direction()
-                event = self._record(period.name, kind, detail)
+                steps = [("merge", "")]
             else:
                 va = active.value_area
                 if period.close_level > va.high:
@@ -147,12 +147,10 @@ class CompositeBuilder:
                 elif period.close_level < va.low:
                     period.direction = -1
                 self.composites.append(period)
-                label = self._inversion_label()
-                if label is None:
-                    event = self._record(period.name, "new")
-                else:
-                    detail = self._apply_inversion(label)
-                    event = self._record(period.name, label, detail)
+                steps = [("new", "")]
+            steps.extend(self._settle())
+            detail = "; ".join(d for _, d in steps if d)
+            event = self._record(period.name, steps[-1][0], detail)
 
         active = self.composites[-1]
         row = indicator_row(active)
@@ -173,10 +171,35 @@ class CompositeBuilder:
             if va.overlap_levels(period.value_area) >= smaller * ratio:
                 return True
         return (
-            period.max_level < composite.max_level
-            and period.min_level > composite.min_level
+            period.max_level <= composite.max_level
+            and period.min_level >= composite.min_level
             and period.n_levels > composite.n_levels * self.config.inside_day_min_range_ratio
         )
+
+    def _settle(self) -> list[tuple[str, str]]:
+        """Cascade after a structural change: each merge or fold can make
+        the last two composites mergeable or the last triple an inversion,
+        so repeat both checks until the list is stable. Terminates because
+        every step shrinks the composites list."""
+        steps: list[tuple[str, str]] = []
+        while True:
+            if (
+                self.config.recheck_previous_after_merge
+                and len(self.composites) >= 2
+                and self._should_merge(self.composites[-2], self.composites[-1])
+            ):
+                previous, active = self.composites[-2], self.composites[-1]
+                previous.merge(active)
+                self.composites.pop()
+                self._refresh_direction()
+                steps.append(
+                    ("remerge_previous", f"composite {active.name} folded into {previous.name}")
+                )
+                continue
+            label = self._inversion_label()
+            if label is None:
+                return steps
+            steps.append((label, self._apply_inversion(label)))
 
     def _refresh_direction(self) -> None:
         """Re-derive the active composite's direction after it absorbed a
