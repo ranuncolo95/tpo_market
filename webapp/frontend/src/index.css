@@ -192,6 +192,26 @@ main.single-view section {
   margin: 0;
 }
 
+.view-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.band-select {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--fg);
+  font-size: 13px;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+
+.band-select:hover {
+  border-color: var(--accent);
+}
+
 .view-toggle {
   background: var(--panel);
   border: 1px solid var(--border);

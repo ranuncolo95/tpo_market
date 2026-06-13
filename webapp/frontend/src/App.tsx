@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { fetchDebugStep, fetchRange, fetchSymbols, type AnalysisParams } from './api'
 import Controls, { type FormState } from './components/Controls'
-import TPOChart, { type IndicatorRow } from './components/TPOChart'
+import TPOChart, { type LineSeries } from './components/TPOChart'
 import { useAnalysis } from './components/useAnalysis'
 import type { CompositeEvent, DebugStepResponse, IndicatorValue } from './types'
 
@@ -35,6 +35,25 @@ function describeEvent(e: CompositeEvent): string {
   return `${label} (attivo: ${e.composite})${detail}`
 }
 
+type BandKey = 'valueShift' | 'netInitiative' | 'conviction' | 'balance'
+
+interface BandDef {
+  key: BandKey
+  label: string
+  source: string // chiave della metrica nella riga di dayIndicators
+  mode: 'cum' | 'raw' // somma progressiva nel tempo, o valore del singolo giorno
+  decimals?: number // decimali in banda (default: quelli del prezzo)
+  unit?: string
+}
+
+// indicatori selezionabili nella banda inferiore del giornaliero (dropdown)
+const BAND_INDICATORS: BandDef[] = [
+  { key: 'valueShift', label: 'Value Shift cum.', source: 'Value Shift', mode: 'cum' },
+  { key: 'netInitiative', label: 'Net Initiative cum.', source: 'Net Initiative', mode: 'cum', decimals: 0 },
+  { key: 'conviction', label: 'Conviction cum.', source: 'Conviction', mode: 'cum', decimals: 0 },
+  { key: 'balance', label: 'Balance Volume %', source: 'Balance Volume %', mode: 'raw', decimals: 1, unit: '%' },
+]
+
 export default function App() {
   const [symbols, setSymbols] = useState<string[]>([])
   const [form, setForm] = useState<FormState>({
@@ -49,6 +68,8 @@ export default function App() {
 
   // vista standard: solo il composite; il bottone passa ai grafici giornalieri
   const [showDaily, setShowDaily] = useState(false)
+  // indicatore mostrato nella banda inferiore del giornaliero (dropdown)
+  const [bandIndicator, setBandIndicator] = useState<BandKey>('valueShift')
 
   // modalità debug passo-passo: parametri congelati all'avvio, una richiesta
   // per step (l'id scarta le risposte arrivate fuori ordine, es. slider)
@@ -144,24 +165,29 @@ export default function App() {
     })
   }
 
-  // righe indicatori allineate alle colonne del grafico giornaliero
-  const dayRows = useMemo<IndicatorRow[]>(() => {
-    if (!data) return []
-    const fromDay = (key: string) => data.daily.map((p) => formatValue(p.indicators[key]))
-    // metriche di stato mercato (VA del giorno vs composite di riferimento):
-    // stanno in dayIndicators, allineate per indice ai profili giornalieri
-    const fromState = (key: string) => data.dayIndicators.map((r) => formatValue(r[key]))
-    return [
-      { label: 'TPO > POC', values: fromDay('TPO Above POC') },
-      { label: 'TPO < POC', values: fromDay('TPO Below POC') },
-      { label: 'Rot. Factor', values: fromDay('Rotation Factor') },
-      { label: 'Buying Tail', values: fromDay('Buying Tail') },
-      { label: 'Selling Tail', values: fromDay('Selling Tail') },
-      { label: 'VA Overlap %', values: fromState('VA Overlap %') },
-      { label: 'Value Shift', values: fromState('Value Shift') },
-      { label: 'POC Shift', values: fromState('POC Shift') },
-    ]
-  }, [data])
+  // serie del grafico a linee nella banda inferiore del giornaliero, scelta dal
+  // dropdown. Un punto per colonna (allineato alla data); le serie "cum" sono
+  // sommate progressivamente, le "raw" mostrano il valore del singolo giorno
+  // (null = giorno senza riferimento -> niente punto).
+  const bandSeries = useMemo<LineSeries>(() => {
+    const def = BAND_INDICATORS.find((d) => d.key === bandIndicator) ?? BAND_INDICATORS[0]
+    const decimals = def.decimals ?? data?.decimals ?? 2
+    if (!data) return { label: def.label, values: [], decimals, unit: def.unit }
+    if (def.mode === 'cum') {
+      let acc = 0
+      const values = data.dayIndicators.map((row) => {
+        const v = row[def.source]
+        acc += typeof v === 'number' ? v : 0
+        return Math.round(acc * 1e6) / 1e6
+      })
+      return { label: def.label, values, decimals, unit: def.unit }
+    }
+    const values = data.dayIndicators.map((row) => {
+      const v = row[def.source]
+      return typeof v === 'number' ? v : null
+    })
+    return { label: def.label, values, decimals, unit: def.unit }
+  }, [data, bandIndicator])
 
   return (
     <div className="app">
@@ -279,7 +305,7 @@ export default function App() {
               {showDaily ? (
                 <h2>
                   Giornaliero — {data.symbol}
-                  <span className="meta"> indicatori per giorno sotto ogni colonna</span>
+                  <span className="meta"> indicatore per data nella banda inferiore</span>
                 </h2>
               ) : (
                 <h2>
@@ -290,13 +316,29 @@ export default function App() {
                   </span>
                 </h2>
               )}
-              <button
-                type="button"
-                className="view-toggle"
-                onClick={() => setShowDaily((v) => !v)}
-              >
-                {showDaily ? 'Mostra composite' : 'Mostra giornalieri'}
-              </button>
+              <div className="view-actions">
+                {showDaily && (
+                  <select
+                    className="band-select"
+                    value={bandIndicator}
+                    onChange={(e) => setBandIndicator(e.target.value as BandKey)}
+                    title="Indicatore mostrato nella banda inferiore"
+                  >
+                    {BAND_INDICATORS.map((d) => (
+                      <option key={d.key} value={d.key}>
+                        {d.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <button
+                  type="button"
+                  className="view-toggle"
+                  onClick={() => setShowDaily((v) => !v)}
+                >
+                  {showDaily ? 'Mostra composite' : 'Mostra giornalieri'}
+                </button>
+              </div>
             </div>
             {showDaily ? (
               <TPOChart
@@ -304,7 +346,7 @@ export default function App() {
                 tick={data.tick}
                 decimals={data.decimals}
                 kind="daily"
-                indicatorRows={dayRows}
+                lineSeries={bandSeries}
                 fill
                 zones={data.zones}
               />

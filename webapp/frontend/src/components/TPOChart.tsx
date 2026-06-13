@@ -9,6 +9,9 @@ const AXIS_W = 92
 const BASE_COL_PAD = 14
 const BASE_MIN_COL_W = 64
 const IND_ROW_H = 17
+const LINE_BAND_H = 104 // altezza banda del grafico a linee dell'indicatore
+const LINE_PAD_T = 14 // margini interni della banda (sopra/sotto la spezzata)
+const LINE_PAD_B = 10
 const ZOOM_MIN = 0.2
 const ZOOM_MAX = 2.5
 const ZOOM_STEP = 1.25
@@ -34,6 +37,7 @@ const COLORS = {
   up: '#38d39f',
   down: '#ff7a7a',
   pending: '#ffd166',
+  line: '#5b8cff',
   vaProject: 'rgba(96, 140, 255, 0.85)',
   // tentativo su fallito (ribassista) -> rosso; giù fallito (rialzista) -> verde
   zoneFillBear: 'rgba(255, 122, 122, 0.10)',
@@ -61,6 +65,15 @@ export interface IndicatorRow {
   values: string[] // un valore per profilo, stesso ordine di `profiles`
 }
 
+export interface LineSeries {
+  label: string
+  // un valore per profilo (stesso ordine di `profiles`); null = nessun dato,
+  // spezza la linea senza disegnare un punto
+  values: (number | null)[]
+  decimals?: number // decimali delle etichette della banda (default: quelli del prezzo)
+  unit?: string // suffisso del valore (es. "%")
+}
+
 interface TooltipState {
   x: number
   y: number
@@ -76,6 +89,9 @@ interface TPOChartProps {
   decimals: number
   kind: 'composite' | 'daily'
   indicatorRows?: IndicatorRow[]
+  // grafico a linee nella banda inferiore (al posto di indicatorRows): un punto
+  // per colonna, allineato al centro della relativa data
+  lineSeries?: LineSeries | null
   height?: string // altezza CSS fissa del pannello (es. "38vh"); ignorata se fill
   fill?: boolean // riempi tutto lo spazio verticale disponibile (layout flex)
   pendingIndex?: number // debug: colonna "in valutazione" (bordo tratteggiato)
@@ -118,6 +134,7 @@ export default function TPOChart({
   decimals,
   kind,
   indicatorRows,
+  lineSeries,
   height,
   fill,
   pendingIndex,
@@ -131,6 +148,8 @@ export default function TPOChart({
   const [zoom, setZoom] = useState(1)
   const [tooltip, setTooltip] = useState<TooltipState | null>(null)
   const [dragging, setDragging] = useState(false)
+  // colonna sotto il cursore: evidenzia il punto allineato nel grafico a linee
+  const [hoverIndex, setHoverIndex] = useState<number | null>(null)
   // pan con drag del mouse: posizione iniziale e scrollLeft alla pressione
   const dragRef = useRef<{ x: number; left: number; moved: boolean } | null>(null)
   // stato dell'ultimo draw, per mappare il mouse su livelli/prezzi
@@ -155,7 +174,11 @@ export default function TPOChart({
     return { cols, totalW: x, charW }
   }, [profiles, zoom])
 
-  const bandH = indicatorRows?.length ? indicatorRows.length * IND_ROW_H + 10 : 0
+  const bandH = lineSeries
+    ? LINE_BAND_H
+    : indicatorRows?.length
+      ? indicatorRows.length * IND_ROW_H + 10
+      : 0
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current
@@ -192,6 +215,32 @@ export default function TPOChart({
     const rowH = Math.min(chartAreaH / nRows, BASE_ROW_H * zoom)
     const yOf = (level: number) => HEADER_H + (maxLevel - level) * rowH
     drawState.current = { rowH, minLevel, maxLevel, bandTop }
+
+    // mappatura verticale della banda (grafico a linee): scala RELATIVA ai soli
+    // periodi visibili (come l'asse prezzi), così su intervalli lunghi la linea
+    // non resta schiacciata. Si ricalcola a ogni scroll/zoom.
+    let lineLo = 0
+    let lineHi = 0
+    if (lineSeries) {
+      const vis = visible
+        .map(({ i }) => lineSeries.values[i])
+        .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+      if (vis.length) {
+        lineLo = Math.min(...vis)
+        lineHi = Math.max(...vis)
+      }
+      // finestra con un solo valore (o tutti uguali): centra la linea
+      if (lineLo === lineHi) {
+        lineLo -= 1
+        lineHi += 1
+      }
+    }
+    const lineSpan = lineHi - lineLo || 1
+    const yBandOf = (v: number) =>
+      bandTop + LINE_PAD_T + ((lineHi - v) / lineSpan) * (bandH - LINE_PAD_T - LINE_PAD_B)
+    const xCenterOf = (i: number) => AXIS_W + cols[i].x + cols[i].w / 2 - scrollLeft
+    const bandDec = lineSeries?.decimals ?? decimals
+    const fmtBand = (v: number) => v.toFixed(bandDec) + (lineSeries?.unit ?? '')
 
     const fontSize = Math.min(BASE_FONT * zoom, rowH - 1)
     const fontLetters = `${fontSize.toFixed(1)}px ${MONO}`
@@ -327,8 +376,9 @@ export default function TPOChart({
         }
       }
 
-      // banda indicatori sotto la colonna
-      if (indicatorRows?.length) {
+      // banda indicatori sotto la colonna (testo per riga; saltata se è attivo
+      // il grafico a linee, che viene disegnato dopo il ciclo sulle colonne)
+      if (!lineSeries && indicatorRows?.length) {
         ctx.font = FONT_SMALL
         ctx.save()
         ctx.beginPath()
@@ -342,12 +392,96 @@ export default function TPOChart({
       }
     }
 
-    if (indicatorRows?.length) {
+    if (bandH > 0) {
       ctx.strokeStyle = COLORS.grid
       ctx.beginPath()
       ctx.moveTo(0, bandTop + 0.5)
       ctx.lineTo(viewW, bandTop + 0.5)
       ctx.stroke()
+    }
+
+    // guida verticale sotto la data in hover: collega la colonna al suo punto
+    // nella banda del grafico a linee (allineamento data <-> valore)
+    if (hoverIndex != null && cols[hoverIndex]) {
+      const x = xCenterOf(hoverIndex)
+      if (x >= AXIS_W && x <= viewW) {
+        ctx.save()
+        ctx.strokeStyle = COLORS.vaEdge
+        ctx.setLineDash([4, 4])
+        ctx.lineWidth = 1
+        ctx.beginPath()
+        ctx.moveTo(x + 0.5, HEADER_H)
+        ctx.lineTo(x + 0.5, viewH)
+        ctx.stroke()
+        ctx.restore()
+      }
+    }
+
+    // banda inferiore: grafico a linee dell'indicatore cumulato, un punto per
+    // colonna allineato al centro della relativa data (stesso scroll del grafico)
+    if (lineSeries) {
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(AXIS_W, bandTop, viewW - AXIS_W, bandH)
+      ctx.clip()
+
+      // baseline a zero
+      const zeroY = yBandOf(0)
+      ctx.strokeStyle = COLORS.grid
+      ctx.setLineDash([3, 3])
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      ctx.moveTo(AXIS_W, zeroY + 0.5)
+      ctx.lineTo(viewW, zeroY + 0.5)
+      ctx.stroke()
+      ctx.setLineDash([])
+
+      // spezzata su tutta la serie (i tratti fuori vista finiscono nel clip)
+      ctx.strokeStyle = COLORS.line
+      ctx.lineWidth = 1.5
+      ctx.beginPath()
+      let started = false
+      lineSeries.values.forEach((v, i) => {
+        if (typeof v !== 'number' || !Number.isFinite(v)) {
+          started = false
+          return
+        }
+        const x = xCenterOf(i)
+        const y = yBandOf(v)
+        if (started) ctx.lineTo(x, y)
+        else ctx.moveTo(x, y)
+        started = true
+      })
+      ctx.stroke()
+
+      // punti (solo quelli visibili)
+      ctx.fillStyle = COLORS.line
+      lineSeries.values.forEach((v, i) => {
+        if (typeof v !== 'number' || !Number.isFinite(v)) return
+        const x = xCenterOf(i)
+        if (x < AXIS_W - 4 || x > viewW + 4) return
+        ctx.beginPath()
+        ctx.arc(x, yBandOf(v), 2, 0, Math.PI * 2)
+        ctx.fill()
+      })
+
+      // punto sotto la data in hover, evidenziato col valore
+      if (hoverIndex != null) {
+        const v = lineSeries.values[hoverIndex]
+        if (typeof v === 'number' && Number.isFinite(v)) {
+          const x = xCenterOf(hoverIndex)
+          const y = yBandOf(v)
+          ctx.fillStyle = COLORS.poc
+          ctx.beginPath()
+          ctx.arc(x, y, 3.5, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.font = FONT_SMALL
+          ctx.textAlign = 'center'
+          ctx.fillText(fmtBand(v), x, y - 8)
+          ctx.textAlign = 'left'
+        }
+      }
+      ctx.restore()
     }
 
     // zone rifiutate (tentativi direzionali falliti): banda proiettata dal
@@ -436,13 +570,22 @@ export default function TPOChart({
       ctx.fillText((level * tick).toFixed(decimals), AXIS_W - 8, yOf(level) + rowH / 2)
     }
     ctx.textAlign = 'left'
-    if (indicatorRows?.length) {
+    if (lineSeries) {
+      // etichetta serie + estremi del range, nell'asse fisso a sinistra
+      ctx.fillStyle = COLORS.bandText
+      ctx.fillText(lineSeries.label, 8, bandTop + LINE_PAD_T)
+      ctx.fillStyle = COLORS.dim
+      ctx.textAlign = 'right'
+      ctx.fillText(fmtBand(lineHi), AXIS_W - 8, yBandOf(lineHi))
+      if (lineLo !== lineHi) ctx.fillText(fmtBand(lineLo), AXIS_W - 8, yBandOf(lineLo))
+      ctx.textAlign = 'left'
+    } else if (indicatorRows?.length) {
       ctx.fillStyle = COLORS.bandText
       indicatorRows.forEach((row, r) => {
         ctx.fillText(row.label, 8, bandTop + 6 + r * IND_ROW_H + IND_ROW_H / 2)
       })
     }
-  }, [layout, profiles, view, zoom, tick, decimals, kind, indicatorRows, bandH, toLevel, pendingIndex, projectVa, zones])
+  }, [layout, profiles, view, zoom, tick, decimals, kind, indicatorRows, lineSeries, hoverIndex, bandH, toLevel, pendingIndex, projectVa, zones])
 
   useEffect(() => {
     const scroller = scrollRef.current
@@ -528,14 +671,17 @@ export default function TPOChart({
       const py = e.clientY - rect.top
       if (px < AXIS_W) {
         setTooltip(null)
+        setHoverIndex(null)
         return
       }
       const contentX = px - AXIS_W + scroller.scrollLeft
       const index = layout.cols.findIndex((c) => contentX >= c.x && contentX < c.x + c.w)
       if (index < 0) {
         setTooltip(null)
+        setHoverIndex(null)
         return
       }
+      setHoverIndex(index)
       const profile = profiles[index]
       const { rowH, minLevel, maxLevel, bandTop } = drawState.current
       const level = maxLevel - Math.floor((py - HEADER_H) / rowH)
@@ -573,6 +719,7 @@ export default function TPOChart({
     if (!scroller || e.button !== 0) return
     dragRef.current = { x: e.clientX, left: scroller.scrollLeft, moved: false }
     setTooltip(null)
+    setHoverIndex(null)
     e.currentTarget.setPointerCapture(e.pointerId)
   }, [])
 
@@ -631,7 +778,10 @@ export default function TPOChart({
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerUp}
-            onMouseLeave={() => setTooltip(null)}
+            onMouseLeave={() => {
+              setTooltip(null)
+              setHoverIndex(null)
+            }}
           />
         </div>
       </div>

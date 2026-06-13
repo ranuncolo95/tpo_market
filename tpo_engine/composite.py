@@ -91,7 +91,7 @@ from dataclasses import dataclass, field
 
 import pandas as pd
 
-from .indicators import indicator_row, value_area_metrics
+from .indicators import indicator_row, initiative_metrics, value_area_metrics
 from .profile import TPOProfile
 
 
@@ -221,6 +221,7 @@ class CompositeBuilder:
         # This period's value area vs the reference composite (market state).
         if reference is not None:
             row.update(value_area_metrics(reference, period))
+            row.update(initiative_metrics(reference, period))
         self._rows.append(row)
         self._index.append(period.name)
         return event
