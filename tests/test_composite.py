@@ -346,9 +346,9 @@ def test_inside_day_can_touch_extremes():
 
 
 def test_neutral_records_rejected_zone():
-    # d3 is the failed down attempt of the neutral case: the prices it
-    # explored below its own VA [58, 62] (down to its low 55) were rejected
-    # -> zone [55, 57] projected forward, created when d4 resolves the triple.
+    # d3 is the failed down attempt of the neutral case. Its rejected tail is
+    # from its low up to its VAL: range [55, 65], VA [58, 62] -> zone [55, 58],
+    # created when d4 resolves the triple and projected forward.
     builder = run(
         [peaked("d1", 100), peaked("d2", 140), peaked("d3", 60), peaked("d4", 139)]
     )
@@ -357,7 +357,7 @@ def test_neutral_records_rejected_zone():
     zone = builder.zones[0]
     assert zone.source == "d3"
     assert zone.direction == -1
-    assert (zone.low_level, zone.high_level) == (55, 57)
+    assert (zone.low_level, zone.high_level) == (55, 58)
     assert zone.created_by == "d4"
     assert zone.touched_by is None
     assert "rejected zone" in builder.events[-1].detail
@@ -374,9 +374,10 @@ def test_rejected_zone_touched_by_later_period():
     assert len(builder.zones) == 1
 
 
-def test_failed_up_attempt_zone_above_vah():
-    # Mirror case: d3 attempts up (close above d2's VA), d4 returns to d2's
-    # value -> zone strictly above d3's VAH [up to its high].
+def test_failed_up_attempt_zone_vah_to_high():
+    # Mirror case: d3 attempts up, d4 returns to d2's value. d3's rejected tail
+    # is from its VAH up to its high: range [135, 145], VA [138, 142] -> zone
+    # [142, 145].
     builder = run(
         [peaked("d1", 100), peaked("d2", 60), peaked("d3", 140), peaked("d4", 61)]
     )
@@ -384,7 +385,54 @@ def test_failed_up_attempt_zone_above_vah():
     assert len(builder.zones) == 1
     zone = builder.zones[0]
     assert zone.direction == 1
-    assert (zone.low_level, zone.high_level) == (143, 145)  # above VA [138, 142]
+    assert (zone.low_level, zone.high_level) == (142, 145)
+
+
+def test_p_shape_up_attempt_anchors_zone_at_poc():
+    # A failed up attempt that builds value right up to its own high (VAH ==
+    # max, no tail above its value area): the band anchors at the POC instead
+    # of collapsing to the single top level. POC 142, high 145 -> zone [142, 145].
+    p_shape = TPOProfile(
+        "d3",
+        GRID,
+        [
+            SubPeriod(start=0, lo=130, hi=145),
+            SubPeriod(start=1, lo=140, hi=145),
+            SubPeriod(start=2, lo=141, hi=145),
+            SubPeriod(start=3, lo=142, hi=145, close_level=144),
+        ],
+    )
+    assert p_shape.value_area.high == p_shape.max_level  # value reaches the high
+    assert p_shape.poc_level == 142
+    builder = run([peaked("d1", 100), peaked("d2", 60), p_shape, peaked("d4", 61)])
+    assert kinds(builder)[-1] == "neutral"
+    assert len(builder.zones) == 1
+    zone = builder.zones[0]
+    assert zone.direction == 1
+    assert (zone.low_level, zone.high_level) == (142, 145)
+
+
+def test_b_shape_down_attempt_anchors_zone_at_poc():
+    # Mirror: a failed down attempt that builds value down to its own low
+    # (VAL == min). The band anchors at the POC: low 55, POC 58 -> zone [55, 58].
+    b_shape = TPOProfile(
+        "d3",
+        GRID,
+        [
+            SubPeriod(start=0, lo=55, hi=70),
+            SubPeriod(start=1, lo=55, hi=60),
+            SubPeriod(start=2, lo=55, hi=59),
+            SubPeriod(start=3, lo=55, hi=58, close_level=56),
+        ],
+    )
+    assert b_shape.value_area.low == b_shape.min_level  # value reaches the low
+    assert b_shape.poc_level == 58
+    builder = run([peaked("d1", 100), peaked("d2", 140), b_shape, peaked("d4", 139)])
+    assert kinds(builder)[-1] == "neutral"
+    assert len(builder.zones) == 1
+    zone = builder.zones[0]
+    assert zone.direction == -1
+    assert (zone.low_level, zone.high_level) == (55, 58)
 
 
 def test_inputs_are_not_mutated_by_default():

@@ -35,8 +35,11 @@ const COLORS = {
   down: '#ff7a7a',
   pending: '#ffd166',
   vaProject: 'rgba(96, 140, 255, 0.85)',
-  zoneFill: 'rgba(255, 122, 122, 0.10)',
-  zoneEdge: 'rgba(255, 122, 122, 0.6)',
+  // tentativo su fallito (ribassista) -> rosso; giù fallito (rialzista) -> verde
+  zoneFillBear: 'rgba(255, 122, 122, 0.10)',
+  zoneEdgeBear: 'rgba(255, 122, 122, 0.6)',
+  zoneFillBull: 'rgba(56, 211, 159, 0.10)',
+  zoneEdgeBull: 'rgba(56, 211, 159, 0.6)',
 }
 
 function measureCharWidth(): number {
@@ -361,9 +364,13 @@ export default function TPOChart({
         if (x1 <= Math.max(x0, AXIS_W)) continue
         const yTop = yOf(toLevel(zone.highPrice))
         const yBot = yOf(toLevel(zone.lowPrice)) + rowH
-        ctx.fillStyle = COLORS.zoneFill
+        // tentativo ribassista fallito (-1) -> rialzista -> verde; su -> rosso
+        const bull = zone.direction < 0
+        const fill = bull ? COLORS.zoneFillBull : COLORS.zoneFillBear
+        const edge = bull ? COLORS.zoneEdgeBull : COLORS.zoneEdgeBear
+        ctx.fillStyle = fill
         ctx.fillRect(x0, yTop, x1 - x0, yBot - yTop)
-        ctx.strokeStyle = COLORS.zoneEdge
+        ctx.strokeStyle = edge
         ctx.setLineDash([4, 4])
         ctx.lineWidth = 1
         ctx.beginPath()
@@ -374,7 +381,7 @@ export default function TPOChart({
         ctx.stroke()
         ctx.setLineDash([])
         ctx.font = FONT_SMALL
-        ctx.fillStyle = COLORS.zoneEdge
+        ctx.fillStyle = edge
         const state = zone.touchedBy ? `→ ${zone.touchedBy}` : 'aperta'
         ctx.fillText(`zona ${zone.source} ${state}`, Math.max(x0, AXIS_W) + 6, yTop + 9)
       }

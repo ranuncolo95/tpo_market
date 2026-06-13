@@ -31,10 +31,10 @@ folds set both fields explicitly (neutral resets the survivor to 0: a
 folded balance is no longer a clean directional attempt).
 
 Inversion -- with composites ``prev2, prev1, now`` where ``now`` resumes
-``prev2``'s direction and ``prev1`` was a true counter-move
-(``prev1.direction == -now.direction``; a direction-0 composite -- a
-neutral fold, or one whose close drifted back inside the previous value
-area -- is a balance, not an inversion leg). The label depends on which
+``prev2``'s attempted direction and ``prev1`` was a true counter-move
+(``prev1.attempted_direction == -now.attempted_direction``; an
+attempted-direction-0 composite -- the survivor of a neutral fold -- is a
+balance, not an inversion leg). The label depends on which
 fraction of ``now``'s value area lies beyond/behind ``prev2``'s
 (``inversion_min_va_fraction``, so a single overlapping level no longer
 forces the neutral collapse; 1.0 reproduces the old all-or-nothing test):
@@ -51,14 +51,15 @@ forces the neutral collapse; 1.0 reproduces the old all-or-nothing test):
   close) and the composite direction resets to 0.
 
 Rejected zones -- a neutral fold means ``prev1`` was a *failed directional
-attempt* (the trigger requires it to be the counter-leg). The prices the
-attempt explored beyond its own value area -- above the VAH for a failed
-up attempt, below the VAL for a failed down attempt -- were rejected by
-the market: they are recorded as an ``InversionZone`` and projected
-forward until a later period trades into them (price discovery of those
-levels). Open zones are matched against every subsequent period, whatever
-its merge outcome; the period that resolves the inversion does not count
-as a touch.
+attempt* (the trigger requires it to be the counter-leg). Its rejected tail
+-- ``VAH..high`` for a failed up attempt, ``low..VAL`` for a failed down one
+-- is recorded as an ``InversionZone`` and projected forward until a later
+period trades into it (price discovery of those levels). When the value
+area itself reaches the extreme (``VAH == high`` / ``VAL == low``: a
+p/b-shape with no tail) the band anchors at the POC instead (``POC..high``
+/ ``low..POC``) rather than collapsing to a single level. Open zones are
+matched against every subsequent period, whatever its merge outcome; the
+period that resolves the inversion does not count as a touch.
 
 Settling -- every merge or fold changes the active composite's value area
 and direction, which can in turn make the last two composites mergeable
@@ -132,8 +133,10 @@ class CompositeEvent:
 class InversionZone:
     """Prices rejected by a failed directional attempt (neutral fold).
 
-    Levels the attempt explored beyond its own value area, projected
-    forward until a later period trades into them."""
+    The attempt's tail beyond its own value area (VAH..high for an up
+    attempt, low..VAL for a down one; anchored at the POC instead when the
+    value area reaches the extreme), projected forward until a later period
+    trades into it."""
 
     created_by: object  # period whose processing resolved the inversion
     source: object  # name of the failed-attempt composite (prev1)
@@ -341,22 +344,30 @@ class CompositeBuilder:
         # neutral: prev1 was a failed directional attempt. Record the prices
         # it explored beyond its own value area as a rejected zone, then fold
         # prev1 and now back into prev2 in chronological order.
-        zone = None
-        if prev1.attempted_direction == 1 and prev1.max_level > prev1.value_area.high:
+        # The rejected tail of the failed attempt: from its value-area edge to
+        # the extreme it reached -- VAH..high for a failed up attempt, low..VAL
+        # for a failed down one. When the value area itself reaches the extreme
+        # (VAH == high / VAL == low: a p/b-shape with no tail) the edge would
+        # give a one-level band, so anchor instead at the POC (POC..high /
+        # low..POC).
+        va = prev1.value_area
+        if prev1.attempted_direction == 1:
+            low = prev1.poc_level if va.high == prev1.max_level else va.high
             zone = InversionZone(
                 created_by=now.name,
                 source=prev1.name,
                 direction=1,
-                low_level=prev1.value_area.high + 1,
+                low_level=low,
                 high_level=prev1.max_level,
             )
-        elif prev1.attempted_direction == -1 and prev1.min_level < prev1.value_area.low:
+        else:
+            high = prev1.poc_level if va.low == prev1.min_level else va.low
             zone = InversionZone(
                 created_by=now.name,
                 source=prev1.name,
                 direction=-1,
                 low_level=prev1.min_level,
-                high_level=prev1.value_area.low - 1,
+                high_level=high,
             )
         grid = prev1.grid
         prev2.merge(prev1)
