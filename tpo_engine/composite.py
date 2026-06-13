@@ -13,11 +13,22 @@ exact).
 
 Direction -- a period that does not merge starts a new composite with
 direction +1 (close above the previous value area) or -1 (close below).
-The direction is re-derived after every merge from the updated close
-against the previous composite's value area -- it can flip sign, or become
-0 if the close drifted back inside -- so inversion triples see the
-composite's current state, not the one frozen at creation. Inversion folds
-are exempt: there the state machine assigns the direction explicitly.
+Two directions are tracked from here on:
+
+- ``direction`` is re-derived after every merge from the updated close
+  against the previous composite's value area (it can flip sign, or become
+  0 if the close drifted back inside). It is the composite's *current*
+  state, used for display.
+- ``attempted_direction`` is the breakout direction, frozen at creation. It
+  is what makes a composite a trend/counter leg of an inversion, and is
+  never touched by merges -- so a composite that attempted downward is
+  still recognised as a pullback between two up-composites even after later
+  merges pulled its close back up (which would have zeroed ``direction``).
+
+Inversion legs are identified by ``attempted_direction``; the still/keep/
+neutral classification still measures the *current* value areas. Inversion
+folds set both fields explicitly (neutral resets the survivor to 0: a
+folded balance is no longer a clean directional attempt).
 
 Inversion -- with composites ``prev2, prev1, now`` where ``now`` resumes
 ``prev2``'s direction and ``prev1`` was a true counter-move
@@ -156,6 +167,7 @@ class CompositeBuilder:
         profile is left untouched; the builder works on a copy."""
         period = profile.copy() if copy else profile
         period.direction = 0
+        period.attempted_direction = 0
         period.inversion = None
 
         # Open zones are reached by periods *after* their creation: checking
@@ -188,6 +200,7 @@ class CompositeBuilder:
                 elif period.close_level < va.low:
                     period.direction = -1
                     why = f"close {period.close_price} below VAL {active.val_price} -> direction -1"
+                period.attempted_direction = period.direction
                 self.composites.append(period)
                 steps = [("new", why)]
             steps.extend(self._settle())
@@ -285,8 +298,15 @@ class CompositeBuilder:
         if len(self.composites) < 3:
             return None
         now, prev1, prev2 = self.composites[-1], self.composites[-2], self.composites[-3]
-        direction = now.direction
-        if direction == 0 or direction != prev2.direction or prev1.direction != -direction:
+        # Legs are identified by what each composite *attempted*, not by where
+        # merges later left it: now resumes prev2's breakout direction, prev1
+        # was the opposite (counter) leg.
+        direction = now.attempted_direction
+        if (
+            direction == 0
+            or direction != prev2.attempted_direction
+            or prev1.attempted_direction != -direction
+        ):
             return None
         va, ref = now.value_area, prev2.value_area
         above = max(0, va.high - max(va.low, ref.high + 1) + 1)
@@ -322,7 +342,7 @@ class CompositeBuilder:
         # it explored beyond its own value area as a rejected zone, then fold
         # prev1 and now back into prev2 in chronological order.
         zone = None
-        if prev1.direction == 1 and prev1.max_level > prev1.value_area.high:
+        if prev1.attempted_direction == 1 and prev1.max_level > prev1.value_area.high:
             zone = InversionZone(
                 created_by=now.name,
                 source=prev1.name,
@@ -330,7 +350,7 @@ class CompositeBuilder:
                 low_level=prev1.value_area.high + 1,
                 high_level=prev1.max_level,
             )
-        elif prev1.direction == -1 and prev1.min_level < prev1.value_area.low:
+        elif prev1.attempted_direction == -1 and prev1.min_level < prev1.value_area.low:
             zone = InversionZone(
                 created_by=now.name,
                 source=prev1.name,
@@ -342,6 +362,7 @@ class CompositeBuilder:
         prev2.merge(prev1)
         prev2.merge(now)
         prev2.direction = 0
+        prev2.attempted_direction = 0
         prev2.inversion = "neutral"
         del self.composites[-2:]
         detail = f"{prev1.name} and {now.name} folded into {prev2.name}"

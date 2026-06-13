@@ -18,7 +18,8 @@ export interface Profile {
   closePrice: number
   highPrice: number
   lowPrice: number
-  direction: number
+  direction: number // dove si trova ora (rinfrescata dopo i merge)
+  attemptedDirection: number // direzione del breakout, congelata alla nascita
   inversion: string | null
   mergedNames: string[]
   indicators: Record<string, IndicatorValue>

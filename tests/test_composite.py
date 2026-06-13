@@ -262,67 +262,50 @@ def test_direction_neutral_when_close_drifts_into_previous_va():
     assert builder.composites[-1].direction == 0
 
 
-def test_refreshed_direction_prevents_spurious_inversion():
-    # d3 starts -1, then absorbs d4 whose close 155 ends above d2's VA
-    # [148, 152]: the composite is re-derived as +1. d5 then moves in the
-    # same direction as the active composite, so no inversion fires. With
-    # the frozen -1 the old logic would have labelled d5 still_direction
-    # and folded d3+d4 into d2.
+def test_attempt_drives_pullback_after_refreshed_direction():
+    # The real-data 2023-05-16 case. d3 breaks down (attempt -1), then absorbs
+    # d4 whose close 150 lands inside d2's VA [148, 152], so its *current*
+    # direction is refreshed to 0. d5 resumes the up-move. d3 is still a
+    # pullback because its *attempt* was downward (-1): the inversion fires
+    # and d3 folds into d2 as a still_direction. The old direction-driven
+    # trigger missed this -- the refreshed 0 disqualified d3 as a leg.
+    builder = run([peaked("d1", 100), peaked("d2", 150), peaked("d3", 120), peaked("d4", 120, close=150)])
+    pullback = builder.composites[-1]
+    assert pullback.name == "d3"
+    assert pullback.direction == 0  # refreshed: close drifted back into d2's VA
+    assert pullback.attempted_direction == -1  # but it broke downward
+
+    builder.add(peaked("d5", 180))
+    assert kinds(builder) == ["start", "new", "new", "merge", "still_direction"]
+    assert [c.name for c in builder.composites] == ["d1", "d2", "d5"]
+    assert {"d3", "d4"} <= set(builder.composites[1].merged_names)
+
+
+def test_neutral_fold_resets_attempted_direction():
+    # A composite produced by a neutral fold is a consolidation, not a clean
+    # directional attempt: both direction and attempted_direction reset to 0,
+    # so it cannot later act as a trend or counter leg.
+    builder = run([peaked("d1", 100), peaked("d2", 140), peaked("d3", 60), peaked("d4", 139)])
+    assert kinds(builder)[-1] == "neutral"
+    survivor = builder.composites[-1]
+    assert survivor.name == "d2"
+    assert survivor.direction == 0
+    assert survivor.attempted_direction == 0
+
+
+def test_attempt_up_stays_trend_when_merge_drags_close_down():
+    # Mirror of the pullback case. a3 breaks up (attempt +1), then absorbs a4
+    # whose close 120 drags its *current* direction to -1. Its attempt was up,
+    # so a3 is part of a2's up-move, not a counter-leg: a4 is a plain merge and
+    # no spurious inversion fires.
     builder = run(
-        [
-            peaked("d1", 100),
-            peaked("d2", 150),
-            peaked("d3", 120),
-            peaked("d4", 120, close=155),
-            peaked("d5", 180),
-        ]
+        [peaked("a1", 100), peaked("a2", 150), peaked("a3", 130, close=155), peaked("a4", 130, close=120)]
     )
-    assert kinds(builder) == ["start", "new", "new", "merge", "new"]
-    assert len(builder.composites) == 4
-    assert builder.composites[2].direction == 1
-
-
-def test_neutral_composite_is_not_an_inversion_leg():
-    # d3 starts -1, then absorbs d4 whose close 150 lands inside d2's VA
-    # [148, 152]: its direction is re-derived as 0 (a balance). d5 resumes
-    # d2's +1, but a balance is not a counter-move, so no inversion fires;
-    # the old `!= prev1.direction` trigger would have folded d3+d4 into d2
-    # as a still_direction pullback.
-    builder = run(
-        [
-            peaked("d1", 100),
-            peaked("d2", 150),
-            peaked("d3", 120),
-            peaked("d4", 120, close=150),
-            peaked("d5", 180),
-        ]
-    )
-    assert kinds(builder) == ["start", "new", "new", "merge", "new"]
-    assert len(builder.composites) == 4
-    assert builder.composites[2].direction == 0
-
-
-def test_inversion_resolves_after_merge_flips_direction():
-    # a3 starts +1 (close 155 above a2's VA [148, 152]); absorbing a4 drags
-    # its close to 120, below it: direction is re-derived as -1, which
-    # resumes a1's -1 against a2. The settle pass evaluates the triple right
-    # away: a3+a4's VA [128, 132] sits entirely on a2's side of a1's VA
-    # [98, 102], so the inversion holds and a3+a4 folds into a2. Before the
-    # cascade this could only happen when a *new* composite was appended.
-    builder = run(
-        [
-            peaked("a0", 200),
-            peaked("a1", 100),
-            peaked("a2", 150),
-            peaked("a3", 130, close=155),
-            peaked("a4", 130, close=120),
-        ]
-    )
-    assert kinds(builder) == ["start", "new", "new", "new", "keep_inversion"]
-    assert len(builder.composites) == 3
+    assert kinds(builder) == ["start", "new", "new", "merge"]
     active = builder.composites[-1]
-    assert active.name == "a2"
-    assert {"a3", "a4"} <= set(active.merged_names)
+    assert active.name == "a3"
+    assert active.attempted_direction == 1  # broke upward
+    assert active.direction == -1  # but the merged close sits low now
 
 
 def test_cascade_merge_after_still_direction():

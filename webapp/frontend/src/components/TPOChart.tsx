@@ -290,6 +290,12 @@ export default function TPOChart({
           if (kind === 'composite') {
             const days = profile.mergedNames.length + 1
             const arrow = profile.direction > 0 ? '↑' : profile.direction < 0 ? '↓' : '·'
+            // mostra il tentativo originale quando differisce dalla direzione
+            // attuale (es. ha rotto al ribasso ma i merge l'hanno riportato su)
+            const att =
+              profile.attemptedDirection !== profile.direction && profile.attemptedDirection !== 0
+                ? ` (tent ${profile.attemptedDirection > 0 ? '↑' : '↓'})`
+                : ''
             const inv = profile.inversion
               ? ` ${INVERSION_LABEL[profile.inversion] ?? profile.inversion}`
               : ''
@@ -299,7 +305,7 @@ export default function TPOChart({
             ctx.beginPath()
             ctx.rect(xs, 0, col.w, HEADER_H)
             ctx.clip()
-            ctx.fillText(`${days}g ${arrow}${inv}`, xs + 4, 25)
+            ctx.fillText(`${days}g ${arrow}${att}${inv}`, xs + 4, 25)
             ctx.restore()
           } else {
             const dir = formatValue(profile.indicators['Direction'])
@@ -512,6 +518,10 @@ export default function TPOChart({
       const subtitleParts: string[] = []
       if (kind === 'composite') {
         subtitleParts.push(`${profile.mergedNames.length + 1} giorni`)
+        const dirArrow = (d: number) => (d > 0 ? '↑' : d < 0 ? '↓' : '·')
+        subtitleParts.push(`dir ${dirArrow(profile.direction)}`)
+        if (profile.attemptedDirection !== profile.direction && profile.attemptedDirection !== 0)
+          subtitleParts.push(`tentativo ${dirArrow(profile.attemptedDirection)}`)
         if (profile.inversion)
           subtitleParts.push(INVERSION_LABEL[profile.inversion] ?? profile.inversion)
       }

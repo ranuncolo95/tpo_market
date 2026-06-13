@@ -56,6 +56,7 @@ def profile_dict(profile: TPOProfile) -> dict[str, Any]:
         "highPrice": profile.high_price,
         "lowPrice": profile.low_price,
         "direction": profile.direction,
+        "attemptedDirection": profile.attempted_direction,
         "inversion": profile.inversion,
         "mergedNames": [str(n) for n in profile.merged_names],
         "indicators": {key: _clean(val) for key, val in indicator_row(profile).items()},

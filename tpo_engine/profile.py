@@ -110,6 +110,13 @@ class TPOProfile:
         self.va_tie = va_tie
         self.ib_subperiods = int(ib_subperiods)
         self.direction = direction
+        # Direction the composite *attempted* when it broke away from the
+        # prior value (close above/below the previous value area). Frozen at
+        # creation -- never refreshed by merges -- so it still identifies the
+        # composite as a trend/counter leg even after merges drag ``direction``
+        # elsewhere. Always +-1 for a composite born from a breakout, 0 for the
+        # first composite and for one reset by a neutral fold.
+        self.attempted_direction = 0
         self.inversion: str | None = None
         self.merged_names: list[object] = []
         # Per-level numeric data (e.g. bid/ask volume from order flow),
@@ -188,6 +195,7 @@ class TPOProfile:
             ib_subperiods=self.ib_subperiods,
             direction=self.direction,
         )
+        clone.attempted_direction = self.attempted_direction
         clone.inversion = self.inversion
         clone.merged_names = list(self.merged_names)
         clone.level_data = {key: dict(values) for key, values in self.level_data.items()}
