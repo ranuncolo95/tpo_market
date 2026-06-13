@@ -21,7 +21,15 @@ body {
 }
 
 .app {
-  padding: 16px 20px 60px;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  padding: 10px 16px;
+  gap: 8px;
+}
+
+header {
+  flex: 0 0 auto;
 }
 
 header h1 {
@@ -29,15 +37,52 @@ header h1 {
   margin: 0 0 12px;
 }
 
+/* controlli + barra debug sulla stessa riga */
+.header-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.header-row .controls {
+  flex: 0 1 auto;
+}
+
+.debug-bar {
+  flex: 1 1 360px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 12px;
+}
+
+.debug-bar h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.debug-bar .meta {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--dim);
+}
+
 .controls {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: 14px;
+  gap: 8px 12px;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 12px 14px;
+  padding: 8px 12px;
 }
 
 .controls label {
@@ -61,7 +106,7 @@ header h1 {
   border: 1px solid var(--border);
   border-radius: 6px;
   color: var(--fg);
-  padding: 6px 8px;
+  padding: 5px 8px;
   font-size: 13px;
   min-width: 110px;
 }
@@ -77,7 +122,7 @@ header h1 {
   color: #fff;
   font-size: 13px;
   font-weight: 600;
-  padding: 8px 18px;
+  padding: 6px 16px;
   cursor: pointer;
 }
 
@@ -97,13 +142,38 @@ header h1 {
   color: var(--dim);
 }
 
+main {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
 main section {
-  margin-top: 22px;
+  margin-top: 16px;
+}
+
+main section:first-child {
+  margin-top: 0;
 }
 
 main h2 {
   font-size: 15px;
-  margin: 0 0 8px;
+  margin: 0 0 6px;
+}
+
+/* vista debug: un solo grafico che riempie tutta l'altezza disponibile */
+main.debug-view {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+main.debug-view section {
+  margin-top: 0;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 main h2 .meta {
@@ -114,6 +184,19 @@ main h2 .meta {
 
 .tpo-panel {
   position: relative;
+}
+
+/* riempi lo spazio verticale residuo (modalità fill, es. debug) */
+.tpo-panel--fill {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.tpo-panel--fill .tpo-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 /* nell'angolo in alto a sinistra, dove si incrociano l'asse prezzi e la
@@ -214,7 +297,14 @@ main h2 .meta {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0 0 10px;
+  margin: 0 0 6px;
+}
+
+/* dentro la barra dell'header: nessun margine, riempie lo spazio residuo */
+.debug-bar .debug-toolbar {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
 }
 
 .debug-toolbar button {
@@ -223,7 +313,7 @@ main h2 .meta {
   border-radius: 6px;
   color: var(--fg);
   font-size: 13px;
-  padding: 6px 14px;
+  padding: 4px 12px;
   cursor: pointer;
 }
 
@@ -242,14 +332,15 @@ main h2 .meta {
 }
 
 .debug-eval {
+  flex: 0 0 auto;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 10px 14px;
-  margin-bottom: 10px;
+  padding: 6px 10px;
+  margin-bottom: 6px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12.5px;
-  line-height: 1.7;
+  font-size: 12px;
+  line-height: 1.45;
 }
 
 .eval-label {

@@ -157,58 +157,64 @@ export default function App() {
   return (
     <div className="app">
       <header>
-        <Controls
-          symbols={symbols}
-          value={form}
-          onChange={setForm}
-          onSubmit={submit}
-          onDebug={startDebug}
-          loading={loading || debugLoading}
-          resolvedTick={data && !form.tick ? data.tick : null}
-        />
+        <div className="header-row">
+          <Controls
+            symbols={symbols}
+            value={form}
+            onChange={setForm}
+            onSubmit={submit}
+            onDebug={startDebug}
+            loading={loading || debugLoading}
+            resolvedTick={data && !form.tick ? data.tick : null}
+          />
+          {debug && (
+            <div className="debug-bar">
+              <h2>
+                Debug — {debug.symbol}
+                <span className="meta">
+                  {' '}
+                  giorno {debug.step + 1} di {debug.totalSteps} · {debug.periods[debug.step]} ·{' '}
+                  {debug.composites.length} compositi
+                </span>
+              </h2>
+              <div className="debug-toolbar">
+                <button
+                  type="button"
+                  onClick={() => gotoStep(debug.step - 1)}
+                  disabled={debug.step === 0 || debugLoading}
+                >
+                  ← Indietro
+                </button>
+                <button
+                  type="button"
+                  onClick={() => gotoStep(debug.step + 1)}
+                  disabled={debug.step + 1 >= debug.totalSteps || debugLoading}
+                >
+                  Avanti →
+                </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={debug.totalSteps - 1}
+                  value={debug.step}
+                  onChange={(e) => gotoStep(Number(e.target.value))}
+                  title={debug.periods[debug.step]}
+                />
+                <button type="button" onClick={exitDebug}>
+                  Esci dal debug
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
         {(error || loadError || debugError) && (
           <div className="error">{error ?? loadError ?? debugError}</div>
         )}
       </header>
 
       {debug && (
-        <main>
+        <main className="debug-view">
           <section>
-            <h2>
-              Debug — {debug.symbol}
-              <span className="meta">
-                {' '}
-                giorno {debug.step + 1} di {debug.totalSteps} · {debug.periods[debug.step]} ·{' '}
-                {debug.composites.length} compositi
-              </span>
-            </h2>
-            <div className="debug-toolbar">
-              <button
-                type="button"
-                onClick={() => gotoStep(debug.step - 1)}
-                disabled={debug.step === 0 || debugLoading}
-              >
-                ← Indietro
-              </button>
-              <button
-                type="button"
-                onClick={() => gotoStep(debug.step + 1)}
-                disabled={debug.step + 1 >= debug.totalSteps || debugLoading}
-              >
-                Avanti →
-              </button>
-              <input
-                type="range"
-                min={0}
-                max={debug.totalSteps - 1}
-                value={debug.step}
-                onChange={(e) => gotoStep(Number(e.target.value))}
-                title={debug.periods[debug.step]}
-              />
-              <button type="button" onClick={exitDebug}>
-                Esci dal debug
-              </button>
-            </div>
             <div className="debug-eval">
               <div>
                 <span className="eval-label">Applicato ({debug.appliedEvent.period}):</span>{' '}
@@ -230,7 +236,7 @@ export default function App() {
               tick={debug.tick}
               decimals={debug.decimals}
               kind="composite"
-              height="62vh"
+              fill
               zones={debug.zones}
               pinToEndKey={debug.step}
               pendingIndex={debug.pendingDay ? debug.composites.length : undefined}

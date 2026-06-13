@@ -76,7 +76,8 @@ interface TPOChartProps {
   decimals: number
   kind: 'composite' | 'daily'
   indicatorRows?: IndicatorRow[]
-  height: string // altezza CSS del pannello (es. "38vh")
+  height?: string // altezza CSS fissa del pannello (es. "38vh"); ignorata se fill
+  fill?: boolean // riempi tutto lo spazio verticale disponibile (layout flex)
   pendingIndex?: number // debug: colonna "in valutazione" (bordo tratteggiato)
   projectVa?: { vah: number; val: number } | null // debug: VA del composite attivo proiettata
   zones?: InversionZone[] // zone rifiutate proiettate fino al tocco (o al bordo destro)
@@ -118,6 +119,7 @@ export default function TPOChart({
   kind,
   indicatorRows,
   height,
+  fill,
   pendingIndex,
   projectVa,
   zones,
@@ -564,7 +566,7 @@ export default function TPOChart({
   if (!profiles.length) return null
 
   return (
-    <div className="tpo-panel">
+    <div className={fill ? 'tpo-panel tpo-panel--fill' : 'tpo-panel'}>
       <div className="tpo-toolbar">
         <button type="button" onClick={() => applyZoom(1 / ZOOM_STEP)} title="Zoom out (Ctrl+rotella)">
           −
@@ -574,7 +576,7 @@ export default function TPOChart({
           +
         </button>
       </div>
-      <div className="tpo-scroll" ref={scrollRef} onScroll={onScroll} style={{ height }}>
+      <div className="tpo-scroll" ref={scrollRef} onScroll={onScroll} style={fill ? undefined : { height }}>
         <div style={{ width: AXIS_W + layout.totalW, height: '100%' }}>
           <canvas
             ref={canvasRef}
