@@ -13,9 +13,17 @@ exact).
 
 Direction -- a period that does not merge starts a new composite with
 direction +1 (close above the previous value area) or -1 (close below).
+The direction is re-derived after every merge from the updated close
+against the previous composite's value area -- it can flip sign, or become
+0 if the close drifted back inside -- so inversion triples see the
+composite's current state, not the one frozen at creation. Inversion folds
+are exempt: there the state machine assigns the direction explicitly.
 
 Inversion -- with composites ``prev2, prev1, now`` where ``now`` resumes
-``prev2``'s direction against ``prev1``. The label depends on which
+``prev2``'s direction and ``prev1`` was a true counter-move
+(``prev1.direction == -now.direction``; a direction-0 composite -- a
+neutral fold, or one whose close drifted back inside the previous value
+area -- is a balance, not an inversion leg). The label depends on which
 fraction of ``now``'s value area lies beyond/behind ``prev2``'s
 (``inversion_min_va_fraction``, so a single overlapping level no longer
 forces the neutral collapse; 1.0 reproduces the old all-or-nothing test):
@@ -130,6 +138,7 @@ class CompositeBuilder:
                     self.composites.pop()
                     kind = "remerge_previous"
                     detail = f"composite {active.name} folded into {previous.name}"
+                self._refresh_direction()
                 event = self._record(period.name, kind, detail)
             else:
                 va = active.value_area
@@ -169,13 +178,29 @@ class CompositeBuilder:
             and period.n_levels > composite.n_levels * self.config.inside_day_min_range_ratio
         )
 
+    def _refresh_direction(self) -> None:
+        """Re-derive the active composite's direction after it absorbed a
+        period: the merged close can drift across (or back inside) the
+        previous composite's value area."""
+        active = self.composites[-1]
+        if len(self.composites) < 2:
+            active.direction = 0
+            return
+        va = self.composites[-2].value_area
+        if active.close_level > va.high:
+            active.direction = 1
+        elif active.close_level < va.low:
+            active.direction = -1
+        else:
+            active.direction = 0
+
     def _inversion_label(self) -> str | None:
         """Fresh label for the (prev2, prev1, now) triple, or None."""
         if len(self.composites) < 3:
             return None
         now, prev1, prev2 = self.composites[-1], self.composites[-2], self.composites[-3]
         direction = now.direction
-        if direction == 0 or direction != prev2.direction or direction == prev1.direction:
+        if direction == 0 or direction != prev2.direction or prev1.direction != -direction:
             return None
         va, ref = now.value_area, prev2.value_area
         above = max(0, va.high - max(va.low, ref.high + 1) + 1)

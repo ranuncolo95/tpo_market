@@ -248,6 +248,60 @@ def test_inversion_fraction_one_restores_all_or_nothing():
     assert kinds(builder) == ["start", "new", "new", "neutral"]
 
 
+def test_direction_refreshed_after_merge():
+    # d2 starts +1 (close 110 above d1's VA [98, 102]), then absorbs d3
+    # whose close drags the composite back below it: direction flips to -1.
+    builder = run([peaked("d1", 100), peaked("d2", 110), peaked("d3", 108, close=95)])
+    assert kinds(builder) == ["start", "new", "merge"]
+    assert builder.composites[-1].direction == -1
+
+
+def test_direction_neutral_when_close_drifts_into_previous_va():
+    builder = run([peaked("d1", 100), peaked("d2", 110), peaked("d3", 108, close=100)])
+    assert kinds(builder) == ["start", "new", "merge"]
+    assert builder.composites[-1].direction == 0
+
+
+def test_refreshed_direction_prevents_spurious_inversion():
+    # d3 starts -1, then absorbs d4 whose close 155 ends above d2's VA
+    # [148, 152]: the composite is re-derived as +1. d5 then moves in the
+    # same direction as the active composite, so no inversion fires. With
+    # the frozen -1 the old logic would have labelled d5 still_direction
+    # and folded d3+d4 into d2.
+    builder = run(
+        [
+            peaked("d1", 100),
+            peaked("d2", 150),
+            peaked("d3", 120),
+            peaked("d4", 120, close=155),
+            peaked("d5", 180),
+        ]
+    )
+    assert kinds(builder) == ["start", "new", "new", "merge", "new"]
+    assert len(builder.composites) == 4
+    assert builder.composites[2].direction == 1
+
+
+def test_neutral_composite_is_not_an_inversion_leg():
+    # d3 starts -1, then absorbs d4 whose close 150 lands inside d2's VA
+    # [148, 152]: its direction is re-derived as 0 (a balance). d5 resumes
+    # d2's +1, but a balance is not a counter-move, so no inversion fires;
+    # the old `!= prev1.direction` trigger would have folded d3+d4 into d2
+    # as a still_direction pullback.
+    builder = run(
+        [
+            peaked("d1", 100),
+            peaked("d2", 150),
+            peaked("d3", 120),
+            peaked("d4", 120, close=150),
+            peaked("d5", 180),
+        ]
+    )
+    assert kinds(builder) == ["start", "new", "new", "merge", "new"]
+    assert len(builder.composites) == 4
+    assert builder.composites[2].direction == 0
+
+
 def test_inputs_are_not_mutated_by_default():
     d1, d2 = peaked("d1", 100), peaked("d2", 101)
     run([d1, d2])
