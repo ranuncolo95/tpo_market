@@ -130,6 +130,9 @@ export default function TPOChart({
   const [view, setView] = useState({ w: 0, h: 0 })
   const [zoom, setZoom] = useState(1)
   const [tooltip, setTooltip] = useState<TooltipState | null>(null)
+  const [dragging, setDragging] = useState(false)
+  // pan con drag del mouse: posizione iniziale e scrollLeft alla pressione
+  const dragRef = useRef<{ x: number; left: number; moved: boolean } | null>(null)
   // stato dell'ultimo draw, per mappare il mouse su livelli/prezzi
   const drawState = useRef({ rowH: BASE_ROW_H, minLevel: 0, maxLevel: 0, bandTop: 0 })
   // ancora per mantenere il punto guardato quando cambia lo zoom
@@ -563,6 +566,44 @@ export default function TPOChart({
     [layout, profiles, tick, decimals, kind, toLevel],
   )
 
+  // pan trascinando col tasto sinistro; pointer capture per non perdere il
+  // drag quando il cursore esce dalla canvas
+  const onPointerDown = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
+    const scroller = scrollRef.current
+    if (!scroller || e.button !== 0) return
+    dragRef.current = { x: e.clientX, left: scroller.scrollLeft, moved: false }
+    setTooltip(null)
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }, [])
+
+  const onPointerMove = useCallback(
+    (e: React.PointerEvent<HTMLCanvasElement>) => {
+      const drag = dragRef.current
+      if (!drag) {
+        onMouseMove(e)
+        return
+      }
+      const scroller = scrollRef.current
+      if (!scroller) return
+      const dx = e.clientX - drag.x
+      if (!drag.moved && Math.abs(dx) > 3) {
+        drag.moved = true
+        setDragging(true)
+      }
+      scroller.scrollLeft = drag.left - dx
+      requestAnimationFrame(draw)
+    },
+    [onMouseMove, draw],
+  )
+
+  const onPointerUp = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!dragRef.current) return
+    dragRef.current = null
+    setDragging(false)
+    if (e.currentTarget.hasPointerCapture(e.pointerId))
+      e.currentTarget.releasePointerCapture(e.pointerId)
+  }, [])
+
   if (!profiles.length) return null
 
   return (
@@ -580,8 +621,16 @@ export default function TPOChart({
         <div style={{ width: AXIS_W + layout.totalW, height: '100%' }}>
           <canvas
             ref={canvasRef}
-            style={{ position: 'sticky', left: 0, display: 'block' }}
-            onMouseMove={onMouseMove}
+            style={{
+              position: 'sticky',
+              left: 0,
+              display: 'block',
+              cursor: dragging ? 'grabbing' : 'grab',
+            }}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={onPointerUp}
             onMouseLeave={() => setTooltip(null)}
           />
         </div>

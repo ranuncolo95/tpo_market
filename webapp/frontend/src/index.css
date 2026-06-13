@@ -245,6 +245,13 @@ main h2 .meta {
   border-radius: 8px;
   background: var(--panel);
   min-height: 220px;
+  /* scroll con touchpad/wheel/drag mantenuto, ma barra nascosta */
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* Edge legacy */
+}
+
+.tpo-scroll::-webkit-scrollbar {
+  display: none; /* WebKit/Blink */
 }
 
 .tpo-tip {
