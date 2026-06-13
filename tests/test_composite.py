@@ -362,6 +362,48 @@ def test_inside_day_can_touch_extremes():
     assert kinds(builder) == ["start", "merge"]
 
 
+def test_neutral_records_rejected_zone():
+    # d3 is the failed down attempt of the neutral case: the prices it
+    # explored below its own VA [58, 62] (down to its low 55) were rejected
+    # -> zone [55, 57] projected forward, created when d4 resolves the triple.
+    builder = run(
+        [peaked("d1", 100), peaked("d2", 140), peaked("d3", 60), peaked("d4", 139)]
+    )
+    assert kinds(builder)[-1] == "neutral"
+    assert len(builder.zones) == 1
+    zone = builder.zones[0]
+    assert zone.source == "d3"
+    assert zone.direction == -1
+    assert (zone.low_level, zone.high_level) == (55, 57)
+    assert zone.created_by == "d4"
+    assert zone.touched_by is None
+    assert "rejected zone" in builder.events[-1].detail
+
+
+def test_rejected_zone_touched_by_later_period():
+    builder = run(
+        [peaked("d1", 100), peaked("d2", 140), peaked("d3", 60), peaked("d4", 139)]
+    )
+    builder.add(peaked("d5", 120))  # range 115..125: does not reach [55, 57]
+    assert builder.zones[0].touched_by is None
+    builder.add(peaked("d6", 57))  # range 52..62 trades into the zone
+    assert builder.zones[0].touched_by == "d6"
+    assert len(builder.zones) == 1
+
+
+def test_failed_up_attempt_zone_above_vah():
+    # Mirror case: d3 attempts up (close above d2's VA), d4 returns to d2's
+    # value -> zone strictly above d3's VAH [up to its high].
+    builder = run(
+        [peaked("d1", 100), peaked("d2", 60), peaked("d3", 140), peaked("d4", 61)]
+    )
+    assert kinds(builder)[-1] == "neutral"
+    assert len(builder.zones) == 1
+    zone = builder.zones[0]
+    assert zone.direction == 1
+    assert (zone.low_level, zone.high_level) == (143, 145)  # above VA [138, 142]
+
+
 def test_inputs_are_not_mutated_by_default():
     d1, d2 = peaked("d1", 100), peaked("d2", 101)
     run([d1, d2])

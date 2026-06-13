@@ -58,6 +58,23 @@ def analyze(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+@app.get("/api/analysis/debug")
+def analyze_debug(
+    symbol: str,
+    start: str | None = None,
+    end: str | None = None,
+    tick: float | None = Query(default=None, gt=0),
+    recheck: bool = False,
+    step: int = Query(default=0, ge=0),
+) -> dict:
+    try:
+        return analysis.debug_step(symbol.upper(), start, end, tick, recheck, step)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (ValueError, KeyError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 _dist = Path(__file__).resolve().parents[1] / "frontend" / "dist"
 if _dist.is_dir():
     app.mount("/", StaticFiles(directory=_dist, html=True), name="frontend")

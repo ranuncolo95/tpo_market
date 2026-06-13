@@ -1,4 +1,4 @@
-import type { AnalysisResponse, SymbolRange } from './types'
+import type { AnalysisResponse, DebugStepResponse, SymbolRange } from './types'
 
 async function getJson<T>(url: string): Promise<T> {
   const resp = await fetch(url)
@@ -28,10 +28,20 @@ export interface AnalysisParams {
   recheck: boolean
 }
 
-export function fetchAnalysis(params: AnalysisParams) {
+function analysisQuery(params: AnalysisParams): URLSearchParams {
   const query = new URLSearchParams({ symbol: params.symbol, recheck: String(params.recheck) })
   if (params.start) query.set('start', params.start)
   if (params.end) query.set('end', params.end)
   if (params.tick) query.set('tick', String(params.tick))
-  return getJson<AnalysisResponse>(`/api/analysis?${query}`)
+  return query
+}
+
+export function fetchAnalysis(params: AnalysisParams) {
+  return getJson<AnalysisResponse>(`/api/analysis?${analysisQuery(params)}`)
+}
+
+export function fetchDebugStep(params: AnalysisParams, step: number) {
+  const query = analysisQuery(params)
+  query.set('step', String(step))
+  return getJson<DebugStepResponse>(`/api/analysis/debug?${query}`)
 }

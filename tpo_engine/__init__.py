@@ -12,7 +12,7 @@ Reference: Sierra Chart, "Time Price Opportunity Charts" documentation.
 
 from .grid import PriceGrid
 from .profile import SubPeriod, TPOProfile, ValueArea
-from .composite import CompositeBuilder, CompositeEvent, MergeConfig
+from .composite import CompositeBuilder, CompositeEvent, InversionZone, MergeConfig
 from .indicators import indicator_row, indicators_frame
 from .render import chart_frame, profile_column, profile_text
 from .data import (
@@ -38,6 +38,7 @@ __all__ = [
     "ValueArea",
     "CompositeBuilder",
     "CompositeEvent",
+    "InversionZone",
     "MergeConfig",
     "indicator_row",
     "indicators_frame",

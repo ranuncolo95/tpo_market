@@ -11,6 +11,7 @@ interface ControlsProps {
   value: FormState
   onChange: (value: FormState) => void
   onSubmit: () => void
+  onDebug: () => void
   loading: boolean
   resolvedTick: number | null
 }
@@ -20,6 +21,7 @@ export default function Controls({
   value,
   onChange,
   onSubmit,
+  onDebug,
   loading,
   resolvedTick,
 }: ControlsProps) {
@@ -76,6 +78,14 @@ export default function Controls({
       </label>
       <button type="submit" disabled={loading || !value.symbol}>
         {loading ? 'Analisi…' : 'Analizza'}
+      </button>
+      <button
+        type="button"
+        onClick={onDebug}
+        disabled={loading || !value.symbol}
+        title="Passo-passo: un giorno alla volta con la valutazione di merge/inversione"
+      >
+        Debug
       </button>
     </form>
   )

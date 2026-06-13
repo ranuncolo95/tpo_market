@@ -39,6 +39,16 @@ forces the neutral collapse; 1.0 reproduces the old all-or-nothing test):
   into ``prev2`` (in chronological order, so the merged close is ``now``'s
   close) and the composite direction resets to 0.
 
+Rejected zones -- a neutral fold means ``prev1`` was a *failed directional
+attempt* (the trigger requires it to be the counter-leg). The prices the
+attempt explored beyond its own value area -- above the VAH for a failed
+up attempt, below the VAL for a failed down attempt -- were rejected by
+the market: they are recorded as an ``InversionZone`` and projected
+forward until a later period trades into them (price discovery of those
+levels). Open zones are matched against every subsequent period, whatever
+its merge outcome; the period that resolves the inversion does not count
+as a touch.
+
 Settling -- every merge or fold changes the active composite's value area
 and direction, which can in turn make the last two composites mergeable
 (gated by ``recheck_previous_after_merge``) or the last triple an
@@ -107,12 +117,28 @@ class CompositeEvent:
     detail: str = ""  # intermediate cascade steps, "; "-separated
 
 
+@dataclass
+class InversionZone:
+    """Prices rejected by a failed directional attempt (neutral fold).
+
+    Levels the attempt explored beyond its own value area, projected
+    forward until a later period trades into them."""
+
+    created_by: object  # period whose processing resolved the inversion
+    source: object  # name of the failed-attempt composite (prev1)
+    direction: int  # +1: failed up attempt (zone above its VAH), -1: below VAL
+    low_level: int  # zone bounds in integer levels, inclusive
+    high_level: int
+    touched_by: object | None = None  # first period that traded into the zone
+
+
 class CompositeBuilder:
     """Feed daily (or any-period) profiles in chronological order via ``add``.
 
     State after each ``add``:
     - ``composites``: the list of merged profiles (last one is active),
     - ``events``: one CompositeEvent per period processed,
+    - ``zones``: rejected zones from failed attempts (open or touched),
     - ``indicators``: per-period DataFrame of the active composite's stats.
     """
 
@@ -120,6 +146,7 @@ class CompositeBuilder:
         self.config = config or MergeConfig()
         self.composites: list[TPOProfile] = []
         self.events: list[CompositeEvent] = []
+        self.zones: list[InversionZone] = []
         self._rows: list[dict[str, object]] = []
         self._index: list[object] = []
 
@@ -131,23 +158,38 @@ class CompositeBuilder:
         period.direction = 0
         period.inversion = None
 
+        # Open zones are reached by periods *after* their creation: checking
+        # here, before processing, keeps the period that resolves the
+        # inversion from touching the zone it just created.
+        for zone in self.zones:
+            if (
+                zone.touched_by is None
+                and period.max_level >= zone.low_level
+                and period.min_level <= zone.high_level
+            ):
+                zone.touched_by = period.name
+
         if not self.composites:
             self.composites.append(period)
             event = self._record(period.name, "start")
         else:
             active = self.composites[-1]
-            if self._should_merge(active, period):
+            reason = self._merge_reason(active, period)
+            if reason is not None:
                 active.merge(period)
                 self._refresh_direction()
-                steps = [("merge", "")]
+                steps = [("merge", reason)]
             else:
                 va = active.value_area
+                why = ""
                 if period.close_level > va.high:
                     period.direction = 1
+                    why = f"close {period.close_price} above VAH {active.vah_price} -> direction +1"
                 elif period.close_level < va.low:
                     period.direction = -1
+                    why = f"close {period.close_price} below VAL {active.val_price} -> direction -1"
                 self.composites.append(period)
-                steps = [("new", "")]
+                steps = [("new", why)]
             steps.extend(self._settle())
             detail = "; ".join(d for _, d in steps if d)
             event = self._record(period.name, steps[-1][0], detail)
@@ -162,19 +204,37 @@ class CompositeBuilder:
 
     # ------------------------------------------------------------------
     def _should_merge(self, composite: TPOProfile, period: TPOProfile) -> bool:
+        return self._merge_reason(composite, period) is not None
+
+    def _merge_reason(self, composite: TPOProfile, period: TPOProfile) -> str | None:
+        """The merge rule that fired, with the numbers behind it (None if the
+        period does not merge into ``composite``). Used as event detail so
+        the debug view can show *why* a decision was taken."""
         va = composite.value_area
-        if va.contains(period.poc_level) or va.contains(period.close_level):
-            return True
+        bounds = f"VA [{composite.val_price}, {composite.vah_price}]"
+        if va.contains(period.poc_level):
+            return f"POC {period.poc_price} inside {bounds}"
+        if va.contains(period.close_level):
+            return f"close {period.close_price} inside {bounds}"
         ratio = self.config.va_overlap_merge_ratio
         if ratio is not None:
             smaller = min(va.n_levels, period.value_area.n_levels)
-            if va.overlap_levels(period.value_area) >= smaller * ratio:
-                return True
-        return (
+            overlap = va.overlap_levels(period.value_area)
+            if overlap >= smaller * ratio:
+                return (
+                    f"value areas share {overlap}/{smaller} levels "
+                    f"({overlap / smaller:.2f} >= {ratio:.2f})"
+                )
+        if (
             period.max_level <= composite.max_level
             and period.min_level >= composite.min_level
             and period.n_levels > composite.n_levels * self.config.inside_day_min_range_ratio
-        )
+        ):
+            return (
+                f"inside period covering {period.n_levels}/{composite.n_levels} levels "
+                f"(> {self.config.inside_day_min_range_ratio:.2f})"
+            )
+        return None
 
     def _settle(self) -> list[tuple[str, str]]:
         """Cascade after a structural change: each merge or fold can make
@@ -183,23 +243,26 @@ class CompositeBuilder:
         every step shrinks the composites list."""
         steps: list[tuple[str, str]] = []
         while True:
-            if (
-                self.config.recheck_previous_after_merge
-                and len(self.composites) >= 2
-                and self._should_merge(self.composites[-2], self.composites[-1])
-            ):
+            reason = None
+            if self.config.recheck_previous_after_merge and len(self.composites) >= 2:
+                reason = self._merge_reason(self.composites[-2], self.composites[-1])
+            if reason is not None:
                 previous, active = self.composites[-2], self.composites[-1]
                 previous.merge(active)
                 self.composites.pop()
                 self._refresh_direction()
                 steps.append(
-                    ("remerge_previous", f"composite {active.name} folded into {previous.name}")
+                    (
+                        "remerge_previous",
+                        f"composite {active.name} folded into {previous.name}: {reason}",
+                    )
                 )
                 continue
-            label = self._inversion_label()
-            if label is None:
+            labelled = self._inversion_label()
+            if labelled is None:
                 return steps
-            steps.append((label, self._apply_inversion(label)))
+            label, why = labelled
+            steps.append((label, f"{why}; {self._apply_inversion(label)}"))
 
     def _refresh_direction(self) -> None:
         """Re-derive the active composite's direction after it absorbed a
@@ -217,8 +280,8 @@ class CompositeBuilder:
         else:
             active.direction = 0
 
-    def _inversion_label(self) -> str | None:
-        """Fresh label for the (prev2, prev1, now) triple, or None."""
+    def _inversion_label(self) -> tuple[str, str] | None:
+        """Fresh (label, reason) for the (prev2, prev1, now) triple, or None."""
         if len(self.composites) < 3:
             return None
         now, prev1, prev2 = self.composites[-1], self.composites[-2], self.composites[-3]
@@ -230,11 +293,16 @@ class CompositeBuilder:
         below = max(0, min(va.high, ref.low - 1) - va.low + 1)
         beyond, behind = (above, below) if direction == 1 else (below, above)
         threshold = va.n_levels * self.config.inversion_min_va_fraction
+        reason = (
+            f"VA vs prev2 {prev2.name} [{prev2.val_price}, {prev2.vah_price}]: "
+            f"{beyond}/{va.n_levels} beyond, {behind}/{va.n_levels} behind "
+            f"(threshold {self.config.inversion_min_va_fraction:.2f})"
+        )
         if beyond >= threshold:
-            return "still_direction"
+            return "still_direction", reason
         if behind >= threshold:
-            return "keep_inversion"
-        return "neutral"
+            return "keep_inversion", reason
+        return "neutral", reason
 
     def _apply_inversion(self, label: str) -> str:
         now, prev1, prev2 = self.composites[-1], self.composites[-2], self.composites[-3]
@@ -250,13 +318,40 @@ class CompositeBuilder:
             prev1.inversion = "keep_inversion"
             del self.composites[-1]
             return f"bounce {now.name} folded into {prev1.name}"
-        # neutral: fold prev1 then now back into prev2, chronological order.
+        # neutral: prev1 was a failed directional attempt. Record the prices
+        # it explored beyond its own value area as a rejected zone, then fold
+        # prev1 and now back into prev2 in chronological order.
+        zone = None
+        if prev1.direction == 1 and prev1.max_level > prev1.value_area.high:
+            zone = InversionZone(
+                created_by=now.name,
+                source=prev1.name,
+                direction=1,
+                low_level=prev1.value_area.high + 1,
+                high_level=prev1.max_level,
+            )
+        elif prev1.direction == -1 and prev1.min_level < prev1.value_area.low:
+            zone = InversionZone(
+                created_by=now.name,
+                source=prev1.name,
+                direction=-1,
+                low_level=prev1.min_level,
+                high_level=prev1.value_area.low - 1,
+            )
+        grid = prev1.grid
         prev2.merge(prev1)
         prev2.merge(now)
         prev2.direction = 0
         prev2.inversion = "neutral"
         del self.composites[-2:]
-        return f"{prev1.name} and {now.name} folded into {prev2.name}"
+        detail = f"{prev1.name} and {now.name} folded into {prev2.name}"
+        if zone is not None:
+            self.zones.append(zone)
+            detail += (
+                f"; rejected zone [{grid.to_price(zone.low_level)}, "
+                f"{grid.to_price(zone.high_level)}] projected forward"
+            )
+        return detail
 
     def _record(self, period: object, kind: str, detail: str = "") -> CompositeEvent:
         event = CompositeEvent(period, kind, self.composites[-1].name, detail)

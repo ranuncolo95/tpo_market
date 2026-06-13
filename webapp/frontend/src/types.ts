@@ -31,6 +31,17 @@ export interface CompositeEvent {
   detail: string
 }
 
+// zona rifiutata da un tentativo direzionale fallito (fold neutral),
+// proiettata in avanti finché un periodo non la raggiunge
+export interface InversionZone {
+  createdBy: string // periodo che ha risolto l'inversione
+  source: string // composite del tentativo fallito
+  direction: number // +1: zona sopra la VAH del tentativo, -1: sotto la VAL
+  lowPrice: number
+  highPrice: number
+  touchedBy: string | null // primo periodo che è entrato nella zona
+}
+
 export interface AnalysisResponse {
   symbol: string
   tick: number
@@ -38,10 +49,25 @@ export interface AnalysisResponse {
   daily: Profile[]
   composites: Profile[]
   events: CompositeEvent[]
+  zones: InversionZone[]
   dayIndicators: Record<string, IndicatorValue>[] // una riga per giorno (composito attivo)
 }
 
 export interface SymbolRange {
   first: string
   last: string
+}
+
+export interface DebugStepResponse {
+  symbol: string
+  tick: number
+  decimals: number
+  step: number // indice del giorno applicato (0-based, clampato dal backend)
+  totalSteps: number
+  periods: string[] // nomi dei giorni, per contatore e slider
+  composites: Profile[] // stato dopo i giorni [0..step] applicati
+  zones: InversionZone[] // zone rifiutate note allo step corrente
+  appliedEvent: CompositeEvent // decisione applicata allo step corrente
+  pendingDay: Profile | null // giorno successivo in valutazione (null a fine corsa)
+  pendingEvent: CompositeEvent | null // cosa farà il builder quando si avanza
 }

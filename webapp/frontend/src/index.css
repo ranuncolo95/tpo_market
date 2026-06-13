@@ -205,3 +205,55 @@ main h2 .meta {
   color: var(--dim);
   padding-right: 14px;
 }
+
+/* --- debug passo-passo --- */
+
+.debug-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 10px;
+}
+
+.debug-toolbar button {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--fg);
+  font-size: 13px;
+  padding: 6px 14px;
+  cursor: pointer;
+}
+
+.debug-toolbar button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.debug-toolbar button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.debug-toolbar input[type='range'] {
+  flex: 1;
+  accent-color: var(--accent);
+}
+
+.debug-eval {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin-bottom: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.eval-label {
+  color: var(--dim);
+}
+
+.eval-label.eval-pending {
+  color: #ffd166;
+}

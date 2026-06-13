@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { IndicatorValue, Profile } from '../types'
+import type { IndicatorValue, InversionZone, Profile } from '../types'
 
 // Geometria base (px CSS, a zoom 1)
 const BASE_ROW_H = 18
@@ -33,6 +33,10 @@ const COLORS = {
   bandText: '#9fb0c8',
   up: '#38d39f',
   down: '#ff7a7a',
+  pending: '#ffd166',
+  vaProject: 'rgba(96, 140, 255, 0.85)',
+  zoneFill: 'rgba(255, 122, 122, 0.10)',
+  zoneEdge: 'rgba(255, 122, 122, 0.6)',
 }
 
 function measureCharWidth(): number {
@@ -46,7 +50,7 @@ const BASE_CHAR_W = measureCharWidth()
 const INVERSION_LABEL: Record<string, string> = {
   still_direction: 'continuazione',
   keep_inversion: 'inversione',
-  neutral: 'neutro',
+  neutral: 'tentativo fallito',
 }
 
 export interface IndicatorRow {
@@ -70,6 +74,9 @@ interface TPOChartProps {
   kind: 'composite' | 'daily'
   indicatorRows?: IndicatorRow[]
   height: string // altezza CSS del pannello (es. "38vh")
+  pendingIndex?: number // debug: colonna "in valutazione" (bordo tratteggiato)
+  projectVa?: { vah: number; val: number } | null // debug: VA del composite attivo proiettata
+  zones?: InversionZone[] // zone rifiutate proiettate fino al tocco (o al bordo destro)
 }
 
 const TOOLTIP_KEYS = [
@@ -105,6 +112,9 @@ export default function TPOChart({
   kind,
   indicatorRows,
   height,
+  pendingIndex,
+  projectVa,
+  zones,
 }: TPOChartProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -246,6 +256,16 @@ export default function TPOChart({
       mark(toLevel(profile.openPrice), COLORS.open, false)
       mark(toLevel(profile.closePrice), COLORS.close, true)
 
+      // debug: colonna in valutazione, non ancora applicata
+      if (i === pendingIndex) {
+        ctx.save()
+        ctx.strokeStyle = COLORS.pending
+        ctx.setLineDash([6, 4])
+        ctx.lineWidth = 1.5
+        ctx.strokeRect(xs + 2, HEADER_H + 1, col.w - 4, chartAreaH - 2)
+        ctx.restore()
+      }
+
       // separatore colonna
       ctx.strokeStyle = COLORS.grid
       ctx.lineWidth = 1
@@ -257,8 +277,13 @@ export default function TPOChart({
       // intestazione colonna (salta le etichette che si sovrapporrebbero)
       if (xs > lastLabelEnd + 4) {
         ctx.font = FONT_SMALL
-        ctx.fillStyle = COLORS.header
-        const name = col.w < 84 ? profile.name.slice(5) : profile.name
+        ctx.fillStyle = i === pendingIndex ? COLORS.pending : COLORS.header
+        const name =
+          i === pendingIndex
+            ? `${profile.name} ?`
+            : col.w < 84
+              ? profile.name.slice(5)
+              : profile.name
         ctx.fillText(name, xs + 4, 11)
         lastLabelEnd = xs + ctx.measureText(name).width + 4
         if (col.w >= 64) {
@@ -307,6 +332,72 @@ export default function TPOChart({
       ctx.stroke()
     }
 
+    // zone rifiutate (tentativi direzionali falliti): banda proiettata dal
+    // composite che le ha generate fino al periodo che le raggiunge, o fino
+    // al bordo destro se la price discovery non è ancora avvenuta
+    if (zones?.length) {
+      const colIndexOf = (period: string) =>
+        profiles.findIndex((p) => p.name === period || p.mergedNames.includes(period))
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(AXIS_W, HEADER_H, viewW - AXIS_W, chartAreaH)
+      ctx.clip()
+      for (const zone of zones) {
+        const startIdx = colIndexOf(zone.createdBy)
+        if (startIdx < 0) continue
+        const startCol = cols[startIdx]
+        const x0 = AXIS_W + startCol.x + startCol.w - scrollLeft
+        let x1 = viewW
+        if (zone.touchedBy) {
+          const endIdx = colIndexOf(zone.touchedBy)
+          if (endIdx >= 0) x1 = AXIS_W + cols[endIdx].x + cols[endIdx].w - scrollLeft
+        }
+        if (x1 <= Math.max(x0, AXIS_W)) continue
+        const yTop = yOf(toLevel(zone.highPrice))
+        const yBot = yOf(toLevel(zone.lowPrice)) + rowH
+        ctx.fillStyle = COLORS.zoneFill
+        ctx.fillRect(x0, yTop, x1 - x0, yBot - yTop)
+        ctx.strokeStyle = COLORS.zoneEdge
+        ctx.setLineDash([4, 4])
+        ctx.lineWidth = 1
+        ctx.beginPath()
+        ctx.moveTo(x0, yTop + 0.5)
+        ctx.lineTo(x1, yTop + 0.5)
+        ctx.moveTo(x0, yBot - 0.5)
+        ctx.lineTo(x1, yBot - 0.5)
+        ctx.stroke()
+        ctx.setLineDash([])
+        ctx.font = FONT_SMALL
+        ctx.fillStyle = COLORS.zoneEdge
+        const state = zone.touchedBy ? `→ ${zone.touchedBy}` : 'aperta'
+        ctx.fillText(`zona ${zone.source} ${state}`, Math.max(x0, AXIS_W) + 6, yTop + 9)
+      }
+      ctx.restore()
+    }
+
+    // debug: VAH/VAL del composite attivo proiettate su tutto il grafico,
+    // per vedere a occhio se POC/close del giorno pendente cadono dentro
+    if (projectVa) {
+      const vahY = yOf(toLevel(projectVa.vah))
+      const valY = yOf(toLevel(projectVa.val)) + rowH
+      ctx.save()
+      ctx.strokeStyle = COLORS.vaProject
+      ctx.setLineDash([8, 5])
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      ctx.moveTo(AXIS_W, vahY + 0.5)
+      ctx.lineTo(viewW, vahY + 0.5)
+      ctx.moveTo(AXIS_W, valY - 0.5)
+      ctx.lineTo(viewW, valY - 0.5)
+      ctx.stroke()
+      ctx.setLineDash([])
+      ctx.font = FONT_SMALL
+      ctx.fillStyle = COLORS.vaProject
+      ctx.fillText('VAH attiva', AXIS_W + 6, vahY - 6)
+      ctx.fillText('VAL attiva', AXIS_W + 6, valY + 8)
+      ctx.restore()
+    }
+
     // asse prezzi + etichette banda (fissi a sinistra)
     ctx.fillStyle = COLORS.axis
     ctx.fillRect(0, 0, AXIS_W, viewH)
@@ -329,7 +420,7 @@ export default function TPOChart({
         ctx.fillText(row.label, 8, bandTop + 6 + r * IND_ROW_H + IND_ROW_H / 2)
       })
     }
-  }, [layout, profiles, view, zoom, tick, decimals, kind, indicatorRows, bandH, toLevel])
+  }, [layout, profiles, view, zoom, tick, decimals, kind, indicatorRows, bandH, toLevel, pendingIndex, projectVa, zones])
 
   useEffect(() => {
     const scroller = scrollRef.current
